@@ -34,11 +34,34 @@ const rewards = [
   { id: 'solar-light', name: 'Solar study light contribution', cost: 600, detail: 'A demo reward concept · availability to be confirmed', icon: Zap },
 ];
 
+const activityIds = new Set(activities.map((activity) => activity.id));
+const rewardIds = new Set(rewards.map((reward) => reward.id));
+
+const validIds = (value: unknown, allowedIds: Set<string>): string[] => {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((id): id is string => typeof id === 'string' && allowedIds.has(id)))];
+};
+
 const loadState = (): SavedState => {
   try {
     const stored = localStorage.getItem('green-mates-impact-demo');
-    return stored ? { joined: [], verified: [], redeemed: [], ...JSON.parse(stored) } : { joined: [], verified: [], redeemed: [] };
-  } catch { return { joined: [], verified: [], redeemed: [] }; }
+    if (!stored) return { joined: [], verified: [], redeemed: [] };
+
+    const parsed: unknown = JSON.parse(stored);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { joined: [], verified: [], redeemed: [] };
+    }
+
+    const data = parsed as Record<string, unknown>;
+    const joined = validIds(data.joined, activityIds);
+    return {
+      joined,
+      verified: validIds(data.verified, activityIds).filter((id) => joined.includes(id)),
+      redeemed: validIds(data.redeemed, rewardIds),
+    };
+  } catch {
+    return { joined: [], verified: [], redeemed: [] };
+  }
 };
 
 export default function ImpactHub() {
@@ -53,7 +76,11 @@ export default function ImpactHub() {
 
   const updateSaved = (next: SavedState) => {
     setSaved(next);
-    localStorage.setItem('green-mates-impact-demo', JSON.stringify(next));
+    try {
+      localStorage.setItem('green-mates-impact-demo', JSON.stringify(next));
+    } catch {
+      // Keep the current session usable when browser storage is unavailable.
+    }
   };
   const joined = activities.filter((activity) => saved.joined.includes(activity.id));
   const verified = activities.filter((activity) => saved.verified.includes(activity.id));
