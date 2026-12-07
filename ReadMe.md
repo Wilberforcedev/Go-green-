@@ -13,7 +13,7 @@ The Impact Hub is an interactive front-end prototype for four core journeys:
 
 ### Demo limitations
 
-The activity catalog, point values, and reward examples are sample content. Sign-ups, confirmations, and points are saved in the current browser's local storage. They do not sync between devices and do not provide secure identity or organizer verification. The reward cards are concepts, not live offers. Before using this for real participants, connect authenticated participant and organizer accounts to a shared backend, add audit history and abuse protection, and verify the activity and impact data with local partners.
+The activity catalog, point values, and reward examples are sample content. The React Impact Hub still saves its demo sign-ups, confirmations, and points in the current browser; its screens are not yet connected to the account and event API below. The API uses SQLite to share accounts, events, registrations, and check-ins between clients using that API. The reward cards are concepts, not live offers. Before real use, add account recovery, email verification, rate limiting, audit history, production database backups, and verification of activity and impact data with local partners.
 
 ## Run locally
 
@@ -28,7 +28,7 @@ The Vite development server prints its local URL after startup.
 
 ## Optional Python API
 
-The `backend/` folder contains a small FastAPI service for grouping activity quantities by type. It is optional; the React demo continues to run without it.
+The `backend/` folder contains a FastAPI service with SQLite-backed accounts, event registration, organizer check-in, and impact summaries. The current React demo still works without the API.
 
 Requirements: Python 3.10+.
 
@@ -38,6 +38,23 @@ python -m venv .venv
 source .venv/bin/activate
 # Windows PowerShell: .venv\Scripts\Activate.ps1
 python -m pip install -r backend/requirements.txt
+```
+
+The database defaults to `backend/go-green.sqlite3`. To create organizer accounts, set a private invite code before starting the API:
+
+```bash
+# macOS/Linux
+export GO_GREEN_ORGANIZER_INVITE_CODE='replace-with-a-long-private-code'
+
+# Windows PowerShell
+$env:GO_GREEN_ORGANIZER_INVITE_CODE = 'replace-with-a-long-private-code'
+```
+
+Never place the organizer invite code in a `VITE_` variable or commit it. A registration with the matching `organizer_invite_code` receives the organizer role; other new accounts are participants.
+
+Start the API after setting any required environment variables:
+
+```bash
 uvicorn backend.main:app --reload
 ```
 
@@ -45,6 +62,10 @@ The API runs at `http://127.0.0.1:8000`. Interactive endpoint documentation is a
 
 To show API summaries in the React app, start the API, then in a second terminal copy `.env.example` to `.env.local` and run `npm run dev`. In Windows PowerShell, use `Copy-Item .env.example .env.local`. Restart Vite after changing this setting. The **My impact** tab sends only the demo actions marked verified to the API. If the service is not configured or cannot be reached, the app keeps using its browser-saved demo data.
 
+- `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`, and `POST /api/auth/logout` manage accounts and sessions. Sessions use an HTTP-only, SameSite=Lax cookie.
+- `GET /api/activities` lists activities. Organizers create activities with `POST /api/activities`.
+- Signed-in participants register with `POST /api/activities/{activity_id}/registrations`.
+- Organizers view registrations at `GET /api/activities/{activity_id}/registrations` and check in a registered participant after the activity starts.
 - `GET /api/health` checks that the service is responding.
 - `POST /api/impact/summary` groups submitted activity quantities, such as seedlings planted or kilograms of waste sorted.
 
@@ -60,7 +81,9 @@ Example request:
 }
 ```
 
-The summary endpoint only aggregates caller-supplied quantities. It does not verify attendance, save records, or calculate carbon savings. The service has no authentication or database, so keep it local until those protections are added. For a different frontend origin, set `GO_GREEN_ALLOWED_ORIGINS` to a comma-separated list of trusted origins before starting the server.
+The summary endpoint only aggregates caller-supplied quantities; it does not calculate carbon savings. For a different frontend origin, set `GO_GREEN_ALLOWED_ORIGINS` to a comma-separated list of trusted origins before starting the server. If the browser calls a protected endpoint, send the session cookie with `credentials: 'include'`. Set `GO_GREEN_SECURE_COOKIES=true` when serving the API over HTTPS.
+
+This is a development foundation, not a production identity service. It does not yet include password reset, email verification, login rate limits, or a complete security audit trail. SQLite stores data on one API host; production deployments that need multiple API instances should use a managed database and configure backups, HTTPS, secrets, and abuse protection.
 
 ## Build and checks
 
@@ -69,6 +92,15 @@ npm run typecheck
 npm run lint
 npm run build
 ```
+
+Backend tests:
+
+```bash
+python -m pip install -r backend/test-requirements.txt
+python -m pytest -q tests
+```
+
+GitHub Actions runs the frontend checks and backend tests for pushes to `main` and pull requests.
 
 ## Stack
 

@@ -1,18 +1,32 @@
-"""Optional Python API for summarising Go Green Mates activity records.
+"""Go Green Mates API with local SQLite persistence and role-based actions.
 
-This API aggregates quantities supplied by the caller. It does not verify attendance
-or convert activities into estimated carbon savings.
+The API is a development foundation. Deploy it only behind HTTPS, with a private
+organizer invite code, a persistent database, and the production controls described
+in the README.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
+import re
+import secrets
+import sqlite3
 from collections import defaultdict
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from enum import Enum
+from pathlib import Path
+from uuid import uuid4
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+SESSION_COOKIE = "go_green_session"
+SESSION_DAYS = 14
+PASSWORD_ITERATIONS = 600_000
 
 
 class ActivityKind(str, Enum):
@@ -22,6 +36,13 @@ class ActivityKind(str, Enum):
     clean_energy_sessions = "clean_energy_sessions"
 
 
+class ActivityCategory(str, Enum):
+    tree_planting = "Tree planting"
+    clean_ups = "Clean-ups"
+    learning = "Learning"
+    clean_energy = "Clean energy"
+
+
 ACTIVITY_UNITS = {
     ActivityKind.tree_seedlings: "seedlings",
     ActivityKind.waste_kg_sorted: "kg",
@@ -29,29 +50,38 @@ ACTIVITY_UNITS = {
     ActivityKind.clean_energy_sessions: "sessions",
 }
 
-app = FastAPI(
-    title="Go Green Mates API",
-    version="0.1.0",
-    description=(
-        "A small optional API for aggregating activity quantities. "
-        "It does not verify submitted records or estimate carbon savings."
-    ),
-)
 
-allowed_origins = [
-    origin.strip()
-    for origin in os.getenv(
-        "GO_GREEN_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
-    ).split(",")
-    if origin.strip()
-]
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=allowed_origins,
-    allow_credentials=False,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
-)
+class RegisterRequest(BaseModel):
+    display_name: str = Field(min_length=2, max_length=80)
+    email: str = Field(min_length=5, max_length=254)
+    password: str = Field(min_length=12, max_length=128)
+    organizer_invite_code: str | None = Field(default=None, max_length=256)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", normalized):
+            raise ValueError("Enter a valid email address")
+        return normalized
+
+    @field_validator("display_name")
+    @classmethod
+    def trim_display_name(cls, value: str) -> str:
+        trimmed = value.strip()
+        if len(trimmed) < 2:
+            raise ValueError("Display name must contain at least two characters")
+        return trimmed
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=254)
+    password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        return value.strip().lower()
 
 
 class ActivityAction(BaseModel):
@@ -63,31 +93,396 @@ class ImpactSummaryRequest(BaseModel):
     actions: list[ActivityAction] = Field(min_length=1, max_length=5_000)
 
 
-@app.get("/api/health")
-def health_check() -> dict[str, str]:
-    """Report whether the API process is responding."""
-    return {"status": "ok", "service": "go-green-mates-api"}
+class ActivityCreate(BaseModel):
+    title: str = Field(min_length=4, max_length=120)
+    description: str = Field(min_length=10, max_length=2_000)
+    category: ActivityCategory
+    place: str = Field(min_length=2, max_length=160)
+    starts_at: datetime
+    capacity: int = Field(gt=0, le=50_000)
+
+    @field_validator("starts_at")
+    @classmethod
+    def require_timezone_and_future_date(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("starts_at must include a timezone")
+        normalized = value.astimezone(timezone.utc)
+        if normalized <= datetime.now(timezone.utc):
+            raise ValueError("Activity start time must be in the future")
+        return normalized
 
 
-@app.post("/api/impact/summary")
-def summarize_impact(payload: ImpactSummaryRequest) -> dict:
-    """Group submitted activity quantities by type and unit."""
-    totals: dict[ActivityKind, Decimal] = defaultdict(Decimal)
-    for action in payload.actions:
-        totals[action.kind] += action.quantity
+def _connect(database_path: Path) -> sqlite3.Connection:
+    connection = sqlite3.connect(database_path, timeout=10)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    return connection
 
+
+@contextmanager
+def _database(database_path: Path):
+    connection = _connect(database_path)
+    try:
+        yield connection
+        connection.commit()
+    except BaseException:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def _initialize_database(database_path: Path) -> None:
+    database_path.parent.mkdir(parents=True, exist_ok=True)
+    with _database(database_path) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                display_name TEXT NOT NULL,
+                email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL CHECK (role IN ('participant', 'organizer')),
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS sessions (
+                token_hash TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                expires_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS activities (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL,
+                category TEXT NOT NULL,
+                place TEXT NOT NULL,
+                starts_at TEXT NOT NULL,
+                capacity INTEGER NOT NULL CHECK (capacity > 0),
+                created_by TEXT NOT NULL REFERENCES users(id),
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS registrations (
+                activity_id TEXT NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+                participant_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                status TEXT NOT NULL DEFAULT 'registered'
+                    CHECK (status IN ('registered', 'attended')),
+                registered_at TEXT NOT NULL,
+                checked_in_at TEXT,
+                PRIMARY KEY (activity_id, participant_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_activities_starts_at ON activities(starts_at);
+            CREATE INDEX IF NOT EXISTS idx_registrations_activity ON registrations(activity_id);
+            """
+        )
+
+
+def _hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, PASSWORD_ITERATIONS)
+    return "$".join(
+        (
+            "pbkdf2_sha256",
+            str(PASSWORD_ITERATIONS),
+            salt.hex(),
+            digest.hex(),
+        )
+    )
+
+
+def _verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        algorithm, iterations_text, salt_hex, digest_hex = stored_hash.split("$", 3)
+        iterations = int(iterations_text)
+        if algorithm != "pbkdf2_sha256" or not 100_000 <= iterations <= 2_000_000:
+            return False
+        salt = bytes.fromhex(salt_hex)
+        expected = bytes.fromhex(digest_hex)
+    except (ValueError, TypeError):
+        return False
+    actual = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, iterations)
+    return hmac.compare_digest(actual, expected)
+
+
+def _public_user(user: sqlite3.Row | dict) -> dict[str, str]:
     return {
-        "actions_received": len(payload.actions),
-        "verification": "not_performed",
-        "items": [
-            {
-                "kind": kind.value,
-                "quantity": float(
-                    quantity.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-                ),
-                "unit": ACTIVITY_UNITS[kind],
-            }
-            for kind, quantity in sorted(totals.items(), key=lambda item: item[0].value)
-        ],
-        "note": "Quantities are user supplied; attendance and environmental outcomes are not verified.",
+        "id": user["id"],
+        "display_name": user["display_name"],
+        "email": user["email"],
+        "role": user["role"],
     }
+
+
+def create_app(
+    database_path: str | Path | None = None,
+    organizer_invite_code: str | None = None,
+    secure_cookies: bool | None = None,
+) -> FastAPI:
+    db_path = Path(
+        database_path
+        or os.getenv("GO_GREEN_DATABASE_PATH", Path(__file__).with_name("go-green.sqlite3"))
+    ).resolve()
+    invite_code = organizer_invite_code or os.getenv("GO_GREEN_ORGANIZER_INVITE_CODE")
+    use_secure_cookies = (
+        secure_cookies
+        if secure_cookies is not None
+        else os.getenv("GO_GREEN_SECURE_COOKIES", "false").lower() == "true"
+    )
+    _initialize_database(db_path)
+
+    app = FastAPI(
+        title="Go Green Mates API",
+        version="0.2.0",
+        description="SQLite-backed accounts, event registration, organizer check-in, and impact summaries.",
+    )
+    allowed_origins = [
+        origin.strip()
+        for origin in os.getenv(
+            "GO_GREEN_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+        ).split(",")
+        if origin.strip()
+    ]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=allowed_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
+    )
+    app.state.database_path = db_path
+
+    def current_user(request: Request) -> dict[str, str]:
+        token = request.cookies.get(SESSION_COOKIE)
+        if not token:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sign in required")
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+        with _database(db_path) as connection:
+            user = connection.execute(
+                """
+                SELECT users.id, users.display_name, users.email, users.role
+                FROM sessions JOIN users ON users.id = sessions.user_id
+                WHERE sessions.token_hash = ? AND sessions.expires_at > ?
+                """,
+                (token_hash, int(datetime.now(timezone.utc).timestamp())),
+            ).fetchone()
+        if not user:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session expired; sign in again")
+        return _public_user(user)
+
+    def organizer_user(user: dict[str, str] = Depends(current_user)) -> dict[str, str]:
+        if user["role"] != "organizer":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organizer access required")
+        return user
+
+    def issue_session(user_id: str, response: Response) -> None:
+        token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+        expires_at = int((datetime.now(timezone.utc) + timedelta(days=SESSION_DAYS)).timestamp())
+        with _database(db_path) as connection:
+            connection.execute(
+                "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+                (token_hash, user_id, expires_at),
+            )
+        response.set_cookie(
+            SESSION_COOKIE,
+            token,
+            max_age=SESSION_DAYS * 24 * 60 * 60,
+            httponly=True,
+            secure=use_secure_cookies,
+            samesite="lax",
+            path="/",
+        )
+
+    @app.get("/api/health")
+    def health_check() -> dict[str, str]:
+        return {"status": "ok", "service": "go-green-mates-api"}
+
+    @app.post("/api/auth/register", status_code=status.HTTP_201_CREATED)
+    def register_account(payload: RegisterRequest, response: Response) -> dict:
+        role = "participant"
+        if invite_code and payload.organizer_invite_code:
+            if hmac.compare_digest(payload.organizer_invite_code, invite_code):
+                role = "organizer"
+        user_id = str(uuid4())
+        created_at = datetime.now(timezone.utc).isoformat()
+        password_hash = _hash_password(payload.password)
+        try:
+            with _database(db_path) as connection:
+                connection.execute(
+                    """
+                    INSERT INTO users (id, display_name, email, password_hash, role, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (user_id, payload.display_name, payload.email, password_hash, role, created_at),
+                )
+        except sqlite3.IntegrityError as error:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists") from error
+        issue_session(user_id, response)
+        return {"user": {"id": user_id, "display_name": payload.display_name, "email": payload.email, "role": role}}
+
+    @app.post("/api/auth/login")
+    def login(payload: LoginRequest, response: Response) -> dict:
+        with _database(db_path) as connection:
+            user = connection.execute(
+                "SELECT * FROM users WHERE email = ? COLLATE NOCASE", (payload.email,)
+            ).fetchone()
+        if not user or not _verify_password(payload.password, user["password_hash"]):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Email or password is incorrect")
+        issue_session(user["id"], response)
+        return {"user": _public_user(user)}
+
+    @app.get("/api/auth/me")
+    def read_current_user(user: dict[str, str] = Depends(current_user)) -> dict:
+        return {"user": user}
+
+    @app.post("/api/auth/logout")
+    def logout(request: Request, response: Response) -> dict[str, str]:
+        token = request.cookies.get(SESSION_COOKIE)
+        if token:
+            token_hash = hashlib.sha256(token.encode()).hexdigest()
+            with _database(db_path) as connection:
+                connection.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+        response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, secure=use_secure_cookies, samesite="lax")
+        return {"status": "signed_out"}
+
+    @app.get("/api/activities")
+    def list_activities() -> dict[str, list[dict]]:
+        with _database(db_path) as connection:
+            rows = connection.execute(
+                """
+                SELECT a.id, a.title, a.description, a.category, a.place, a.starts_at, a.capacity,
+                       (SELECT COUNT(*) FROM registrations r WHERE r.activity_id = a.id) AS registered_count
+                FROM activities a ORDER BY a.starts_at
+                """
+            ).fetchall()
+        return {"activities": [dict(row) for row in rows]}
+
+    @app.post("/api/activities", status_code=status.HTTP_201_CREATED)
+    def create_activity(payload: ActivityCreate, user: dict[str, str] = Depends(organizer_user)) -> dict:
+        activity_id = str(uuid4())
+        created_at = datetime.now(timezone.utc).isoformat()
+        with _database(db_path) as connection:
+            connection.execute(
+                """
+                INSERT INTO activities (id, title, description, category, place, starts_at, capacity, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    activity_id,
+                    payload.title.strip(),
+                    payload.description.strip(),
+                    payload.category.value,
+                    payload.place.strip(),
+                    payload.starts_at.isoformat(),
+                    payload.capacity,
+                    user["id"],
+                    created_at,
+                ),
+            )
+        return {"activity": {"id": activity_id, **payload.model_dump(mode="json"), "registered_count": 0}}
+
+    @app.post("/api/activities/{activity_id}/registrations", status_code=status.HTTP_201_CREATED)
+    def register_for_activity(activity_id: str, user: dict[str, str] = Depends(current_user)) -> dict[str, str]:
+        if user["role"] != "participant":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only participants can register")
+        registered_at = datetime.now(timezone.utc).isoformat()
+        try:
+            with _database(db_path) as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                activity = connection.execute(
+                    "SELECT capacity, starts_at FROM activities WHERE id = ?", (activity_id,)
+                ).fetchone()
+                if not activity:
+                    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Activity not found")
+                if datetime.fromisoformat(activity["starts_at"]) <= datetime.now(timezone.utc):
+                    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Registration is closed")
+                existing = connection.execute(
+                    "SELECT 1 FROM registrations WHERE activity_id = ? AND participant_id = ?",
+                    (activity_id, user["id"]),
+                ).fetchone()
+                if existing:
+                    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Already registered")
+                count = connection.execute(
+                    "SELECT COUNT(*) FROM registrations WHERE activity_id = ?", (activity_id,)
+                ).fetchone()[0]
+                if count >= activity["capacity"]:
+                    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Activity is full")
+                connection.execute(
+                    "INSERT INTO registrations (activity_id, participant_id, registered_at) VALUES (?, ?, ?)",
+                    (activity_id, user["id"], registered_at),
+                )
+        except sqlite3.IntegrityError as error:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Could not save registration") from error
+        return {"activity_id": activity_id, "status": "registered"}
+
+    @app.get("/api/activities/{activity_id}/registrations")
+    def list_registrations(activity_id: str, user: dict[str, str] = Depends(organizer_user)) -> dict[str, list[dict]]:
+        with _database(db_path) as connection:
+            activity = connection.execute(
+                "SELECT id FROM activities WHERE id = ? AND created_by = ?",
+                (activity_id, user["id"]),
+            ).fetchone()
+            if not activity:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Activity not found")
+            rows = connection.execute(
+                """
+                SELECT users.id AS participant_id, users.display_name, users.email,
+                       registrations.status, registrations.registered_at, registrations.checked_in_at
+                FROM registrations JOIN users ON users.id = registrations.participant_id
+                WHERE registrations.activity_id = ? ORDER BY users.display_name
+                """,
+                (activity_id,),
+            ).fetchall()
+        return {"registrations": [dict(row) for row in rows]}
+
+    @app.post("/api/activities/{activity_id}/registrations/{participant_id}/check-in")
+    def check_in_participant(activity_id: str, participant_id: str, user: dict[str, str] = Depends(organizer_user)) -> dict[str, str]:
+        checked_in_at = datetime.now(timezone.utc).isoformat()
+        with _database(db_path) as connection:
+            activity = connection.execute(
+                "SELECT starts_at FROM activities WHERE id = ? AND created_by = ?",
+                (activity_id, user["id"]),
+            ).fetchone()
+            if not activity:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Activity not found")
+            if datetime.fromisoformat(activity["starts_at"]) > datetime.now(timezone.utc):
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Check-in opens after the activity starts")
+            result = connection.execute(
+                """
+                UPDATE registrations SET status = 'attended', checked_in_at = ?
+                WHERE activity_id = ? AND participant_id = ? AND status = 'registered'
+                """,
+                (checked_in_at, activity_id, participant_id),
+            )
+            if result.rowcount == 0:
+                registration = connection.execute(
+                    "SELECT status FROM registrations WHERE activity_id = ? AND participant_id = ?",
+                    (activity_id, participant_id),
+                ).fetchone()
+                if not registration:
+                    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Participant registration not found")
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Participant is already checked in")
+        return {"activity_id": activity_id, "participant_id": participant_id, "status": "attended"}
+
+    @app.post("/api/impact/summary")
+    def summarize_impact(payload: ImpactSummaryRequest) -> dict:
+        totals: dict[ActivityKind, Decimal] = defaultdict(Decimal)
+        for action in payload.actions:
+            totals[action.kind] += action.quantity
+        return {
+            "actions_received": len(payload.actions),
+            "verification": "not_performed",
+            "items": [
+                {
+                    "kind": kind.value,
+                    "quantity": float(quantity.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+                    "unit": ACTIVITY_UNITS[kind],
+                }
+                for kind, quantity in sorted(totals.items(), key=lambda item: item[0].value)
+            ],
+            "note": "Quantities are user supplied; attendance and environmental outcomes are not verified.",
+        }
+
+    return app
+
+
+app = create_app()
