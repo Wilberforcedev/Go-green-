@@ -21,11 +21,23 @@ type ImpactSummary = {
   note: string;
 };
 
+const demoDateLabel = (daysAhead: number) => {
+  const date = new Date();
+  date.setHours(12, 0, 0, 0);
+  date.setDate(date.getDate() + daysAhead);
+  return date.toLocaleDateString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+};
+
 const activities: Activity[] = [
-  { id: 'kampala-trees', title: 'Restore the Lubigi wetland edge', category: 'Tree planting', place: 'Kampala, Uganda', date: 'Sat, 24 Oct', time: '8:30 AM · 3 hours', points: 120, spots: 18, description: 'Plant native seedlings with the community team and learn how to care for them through the first dry season.', image: 'https://images.unsplash.com/photo-1511497584788-876760111969?auto=format&fit=crop&w=960&q=85', impact: '1 native seedling planted', summaryKind: 'tree_seedlings', summaryQuantity: 1 },
-  { id: 'nairobi-clean', title: 'Saturday river clean-up', category: 'Clean-ups', place: 'Nairobi, Kenya', date: 'Sat, 24 Oct', time: '9:00 AM · 2 hours', points: 80, spots: 12, description: 'Help collect and sort litter along the river path. Gloves, bags and a short safety briefing are provided.', image: 'https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?auto=format&fit=crop&w=960&q=85', impact: '2 kg of waste sorted', summaryKind: 'waste_kg_sorted', summaryQuantity: 2 },
-  { id: 'solar-basics', title: 'Solar for everyday living', category: 'Clean energy', place: 'Entebbe, Uganda', date: 'Sun, 25 Oct', time: '10:00 AM · 90 min', points: 60, spots: 24, description: 'A practical community session on choosing, using and maintaining small solar home systems.', image: 'https://images.unsplash.com/photo-1509391366360-2e959784a276?auto=format&fit=crop&w=960&q=85', impact: '1 clean-energy workshop attended', summaryKind: 'clean_energy_sessions', summaryQuantity: 1 },
-  { id: 'compost-class', title: 'Turn food scraps into soil', category: 'Learning', place: 'Kisumu, Kenya', date: 'Tue, 27 Oct', time: '2:00 PM · 1 hour', points: 50, spots: 10, description: 'Learn a simple home composting method and take away a starter guide for your household.', image: 'https://images.unsplash.com/photo-1416879595882-3373a0480b5b?auto=format&fit=crop&w=960&q=85', impact: '1 practical learning session', summaryKind: 'learning_sessions', summaryQuantity: 1 },
+  { id: 'kampala-trees', title: 'Restore the Lubigi wetland edge', category: 'Tree planting', place: 'Kampala, Uganda', date: demoDateLabel(5), time: '8:30 AM · 3 hours', points: 120, spots: 18, description: 'Plant native seedlings with the community team and learn how to care for them through the first dry season.', image: 'https://images.unsplash.com/photo-1511497584788-876760111969?auto=format&fit=crop&w=960&q=85', impact: '1 native seedling planted', summaryKind: 'tree_seedlings', summaryQuantity: 1 },
+  { id: 'nairobi-clean', title: 'Saturday river clean-up', category: 'Clean-ups', place: 'Nairobi, Kenya', date: demoDateLabel(6), time: '9:00 AM · 2 hours', points: 80, spots: 12, description: 'Help collect and sort litter along the river path. Gloves, bags and a short safety briefing are provided.', image: 'https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?auto=format&fit=crop&w=960&q=85', impact: '2 kg of waste sorted', summaryKind: 'waste_kg_sorted', summaryQuantity: 2 },
+  { id: 'solar-basics', title: 'Solar for everyday living', category: 'Clean energy', place: 'Entebbe, Uganda', date: demoDateLabel(8), time: '10:00 AM · 90 min', points: 60, spots: 24, description: 'A practical community session on choosing, using and maintaining small solar home systems.', image: 'https://images.unsplash.com/photo-1509391366360-2e959784a276?auto=format&fit=crop&w=960&q=85', impact: '1 clean-energy workshop attended', summaryKind: 'clean_energy_sessions', summaryQuantity: 1 },
+  { id: 'compost-class', title: 'Turn food scraps into soil', category: 'Learning', place: 'Kisumu, Kenya', date: demoDateLabel(10), time: '2:00 PM · 1 hour', points: 50, spots: 10, description: 'Learn a simple home composting method and take away a starter guide for your household.', image: 'https://images.unsplash.com/photo-1416879595882-3373a0480b5b?auto=format&fit=crop&w=960&q=85', impact: '1 practical learning session', summaryKind: 'learning_sessions', summaryQuantity: 1 },
 ];
 
 const rewards = [
@@ -177,7 +189,7 @@ export default function ImpactHub() {
 
         {tab === 'discover' && <section className="pt-10">
           <div className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
-            <div><p className="text-sm font-bold uppercase tracking-[.16em] text-green-700 dark:text-lime-300">Take part</p><h2 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">Find your next good thing</h2><p className="mt-2 text-slate-600 dark:text-gray-400">Activities are listed with their location, time, points and what participation means.</p></div>
+            <div><p className="text-sm font-bold uppercase tracking-[.16em] text-green-700 dark:text-lime-300">Take part</p><h2 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">Find your next good thing</h2><p className="mt-2 text-slate-600 dark:text-gray-400">Sample activities use rolling placeholder dates. Confirm real schedules with the local organizer.</p></div>
             <div className="flex flex-col gap-3 sm:flex-row">
               <label className="relative"><Search className="absolute left-3 top-3 text-slate-400" size={18} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search activities" className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 outline-none focus:border-green-600 sm:w-52 dark:border-gray-700 dark:bg-gray-900" /></label>
               <label className="relative"><MapPin className="absolute left-3 top-3 text-slate-400" size={17} /><select value={location} onChange={(e) => setLocation(e.target.value)} className="w-full appearance-none rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-9 outline-none focus:border-green-600 sm:w-48 dark:border-gray-700 dark:bg-gray-900"><option>All locations</option><option>Uganda</option><option>Kenya</option></select><ChevronDown className="pointer-events-none absolute right-3 top-3 text-slate-400" size={16} /></label>
@@ -242,7 +254,7 @@ export default function ImpactHub() {
           </div>
         </section>}
 
-        <div className="mt-12 flex items-start gap-3 rounded-xl border border-slate-200 bg-white/70 p-4 text-xs leading-5 text-slate-500 dark:border-gray-800 dark:bg-gray-900"><HelpCircle className="mt-0.5 shrink-0" size={16} /><p><strong>Prototype data:</strong> activities and reward concepts are sample content. Sign-ups, points and confirmations are saved locally in this browser; they are not shared with organizers or other participants. No impact claims are made until an action is verified.</p></div>
+        <div className="mt-12 flex items-start gap-3 rounded-xl border border-slate-200 bg-white/70 p-4 text-xs leading-5 text-slate-500 dark:border-gray-800 dark:bg-gray-900"><HelpCircle className="mt-0.5 shrink-0" size={16} /><p><strong>Prototype data:</strong> activities, rolling dates and reward concepts are sample content. Sign-ups, points and confirmations are saved locally in this browser; they are not shared with organizers or other participants. No impact claims are made until an action is verified.</p></div>
       </main>
     </div>
   );
