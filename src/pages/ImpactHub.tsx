@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight, BadgeCheck, CalendarDays, Check, ChevronDown, HelpCircle,
   Clock3, Coins, Filter, Leaf, MapPin, Search, ShieldCheck, Sprout,
@@ -10,14 +10,22 @@ type Activity = {
   id: string; title: string; category: Exclude<Category, 'All activities'>;
   place: string; date: string; time: string; points: number; spots: number;
   description: string; image: string; impact: string;
+  summaryKind: 'tree_seedlings' | 'waste_kg_sorted' | 'learning_sessions' | 'clean_energy_sessions';
+  summaryQuantity: number;
 };
 type SavedState = { joined: string[]; verified: string[]; redeemed: string[] };
+type ImpactSummary = {
+  actions_received: number;
+  verification: string;
+  items: { kind: string; quantity: number; unit: string }[];
+  note: string;
+};
 
 const activities: Activity[] = [
-  { id: 'kampala-trees', title: 'Restore the Lubigi wetland edge', category: 'Tree planting', place: 'Kampala, Uganda', date: 'Sat, 24 Oct', time: '8:30 AM · 3 hours', points: 120, spots: 18, description: 'Plant native seedlings with the community team and learn how to care for them through the first dry season.', image: 'https://images.unsplash.com/photo-1511497584788-876760111969?auto=format&fit=crop&w=960&q=85', impact: '1 native seedling planted' },
-  { id: 'nairobi-clean', title: 'Saturday river clean-up', category: 'Clean-ups', place: 'Nairobi, Kenya', date: 'Sat, 24 Oct', time: '9:00 AM · 2 hours', points: 80, spots: 12, description: 'Help collect and sort litter along the river path. Gloves, bags and a short safety briefing are provided.', image: 'https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?auto=format&fit=crop&w=960&q=85', impact: '2 kg of waste sorted' },
-  { id: 'solar-basics', title: 'Solar for everyday living', category: 'Clean energy', place: 'Entebbe, Uganda', date: 'Sun, 25 Oct', time: '10:00 AM · 90 min', points: 60, spots: 24, description: 'A practical community session on choosing, using and maintaining small solar home systems.', image: 'https://images.unsplash.com/photo-1509391366360-2e959784a276?auto=format&fit=crop&w=960&q=85', impact: '1 clean-energy workshop attended' },
-  { id: 'compost-class', title: 'Turn food scraps into soil', category: 'Learning', place: 'Kisumu, Kenya', date: 'Tue, 27 Oct', time: '2:00 PM · 1 hour', points: 50, spots: 10, description: 'Learn a simple home composting method and take away a starter guide for your household.', image: 'https://images.unsplash.com/photo-1416879595882-3373a0480b5b?auto=format&fit=crop&w=960&q=85', impact: '1 practical learning session' },
+  { id: 'kampala-trees', title: 'Restore the Lubigi wetland edge', category: 'Tree planting', place: 'Kampala, Uganda', date: 'Sat, 24 Oct', time: '8:30 AM · 3 hours', points: 120, spots: 18, description: 'Plant native seedlings with the community team and learn how to care for them through the first dry season.', image: 'https://images.unsplash.com/photo-1511497584788-876760111969?auto=format&fit=crop&w=960&q=85', impact: '1 native seedling planted', summaryKind: 'tree_seedlings', summaryQuantity: 1 },
+  { id: 'nairobi-clean', title: 'Saturday river clean-up', category: 'Clean-ups', place: 'Nairobi, Kenya', date: 'Sat, 24 Oct', time: '9:00 AM · 2 hours', points: 80, spots: 12, description: 'Help collect and sort litter along the river path. Gloves, bags and a short safety briefing are provided.', image: 'https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?auto=format&fit=crop&w=960&q=85', impact: '2 kg of waste sorted', summaryKind: 'waste_kg_sorted', summaryQuantity: 2 },
+  { id: 'solar-basics', title: 'Solar for everyday living', category: 'Clean energy', place: 'Entebbe, Uganda', date: 'Sun, 25 Oct', time: '10:00 AM · 90 min', points: 60, spots: 24, description: 'A practical community session on choosing, using and maintaining small solar home systems.', image: 'https://images.unsplash.com/photo-1509391366360-2e959784a276?auto=format&fit=crop&w=960&q=85', impact: '1 clean-energy workshop attended', summaryKind: 'clean_energy_sessions', summaryQuantity: 1 },
+  { id: 'compost-class', title: 'Turn food scraps into soil', category: 'Learning', place: 'Kisumu, Kenya', date: 'Tue, 27 Oct', time: '2:00 PM · 1 hour', points: 50, spots: 10, description: 'Learn a simple home composting method and take away a starter guide for your household.', image: 'https://images.unsplash.com/photo-1416879595882-3373a0480b5b?auto=format&fit=crop&w=960&q=85', impact: '1 practical learning session', summaryKind: 'learning_sessions', summaryQuantity: 1 },
 ];
 
 const rewards = [
@@ -40,6 +48,8 @@ export default function ImpactHub() {
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<'discover' | 'my-impact' | 'organizer'>('discover');
   const [showPoints, setShowPoints] = useState(false);
+  const [pythonSummary, setPythonSummary] = useState<ImpactSummary | null>(null);
+  const [summaryStatus, setSummaryStatus] = useState<'idle' | 'loading' | 'connected' | 'empty' | 'unconfigured' | 'unavailable'>('idle');
 
   const updateSaved = (next: SavedState) => {
     setSaved(next);
@@ -47,6 +57,55 @@ export default function ImpactHub() {
   };
   const joined = activities.filter((activity) => saved.joined.includes(activity.id));
   const verified = activities.filter((activity) => saved.verified.includes(activity.id));
+
+  useEffect(() => {
+    if (tab !== 'my-impact') return;
+
+    const apiBaseUrl = import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, '');
+    if (!apiBaseUrl) {
+      setPythonSummary(null);
+      setSummaryStatus('unconfigured');
+      return;
+    }
+    if (verified.length === 0) {
+      setPythonSummary(null);
+      setSummaryStatus('empty');
+      return;
+    }
+
+    const controller = new AbortController();
+    setSummaryStatus('loading');
+    fetch(`${apiBaseUrl}/api/impact/summary`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        actions: verified.map(({ summaryKind, summaryQuantity }) => ({
+          kind: summaryKind,
+          quantity: summaryQuantity,
+        })),
+      }),
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`Impact API returned ${response.status}`);
+        return response.json() as Promise<ImpactSummary>;
+      })
+      .then((summary) => {
+        if (!controller.signal.aborted) {
+          setPythonSummary(summary);
+          setSummaryStatus('connected');
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setPythonSummary(null);
+          setSummaryStatus('unavailable');
+        }
+      });
+
+    return () => controller.abort();
+  }, [tab, saved.verified]);
+
   const points = verified.reduce((total, activity) => total + activity.points, 0) - saved.redeemed.reduce((total, id) => total + (rewards.find((reward) => reward.id === id)?.cost ?? 0), 0);
   const filtered = useMemo(() => activities.filter((activity) => {
     const matchesCategory = category === 'All activities' || activity.category === category;
@@ -114,6 +173,34 @@ export default function ImpactHub() {
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="text-sm font-bold uppercase tracking-[.16em] text-green-700 dark:text-lime-300">Your community record</p><h2 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">My impact</h2><p className="mt-2 text-slate-600 dark:text-gray-400">Only organizer-verified activities add points to your balance.</p></div><button onClick={() => setShowPoints(!showPoints)} className="inline-flex items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold dark:border-gray-700 dark:bg-gray-900"><HelpCircle size={17} /> How Green Points work</button></div>
           {showPoints && <div className="mt-5 rounded-2xl border border-green-200 bg-green-50 p-5 text-sm leading-6 text-green-950 dark:border-green-900 dark:bg-green-950/40 dark:text-green-100"><strong>Points are a participation record.</strong> Join an activity, attend it, then ask its organizer to verify you. The activity’s stated points are added only after verification. Points do not represent cash. The reward examples below are concepts and are not live offers.</div>}
           <div className="mt-7 grid gap-4 sm:grid-cols-3"><ImpactStat icon={Coins} title="Green Points" value={`${Math.max(points, 0)}`} note="From verified activities" /><ImpactStat icon={CalendarDays} title="Activities joined" value={`${joined.length}`} note="Your upcoming commitments" /><ImpactStat icon={BadgeCheck} title="Verified actions" value={`${verified.length}`} note="Confirmed by an organizer" /></div>
+          <section aria-live="polite" className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+              <div>
+                <h3 className="font-extrabold">Verified activity quantities</h3>
+                <p className="mt-1 text-sm text-slate-500">Organizer-confirmed demo actions, grouped by the optional Python service.</p>
+              </div>
+              <span className={`w-fit rounded-full px-3 py-1 text-xs font-bold ${summaryStatus === 'connected' ? 'bg-green-100 text-green-800' : 'bg-slate-100 text-slate-600 dark:bg-gray-800 dark:text-gray-300'}`}>
+                {summaryStatus === 'connected' ? 'Python API connected' : summaryStatus === 'loading' ? 'Updating summary…' : summaryStatus === 'unavailable' ? 'Python API unavailable' : 'Browser demo'}
+              </span>
+            </div>
+            {summaryStatus === 'connected' && pythonSummary && pythonSummary.items.length > 0 && (
+              <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {pythonSummary.items.map((item) => (
+                  <li key={item.kind} className="rounded-xl bg-slate-50 p-4 dark:bg-gray-800">
+                    <p className="text-xs font-semibold capitalize text-slate-500">{item.kind.replace(/_/g, ' ')}</p>
+                    <p className="mt-1 text-2xl font-black text-green-800 dark:text-lime-300">{item.quantity} <span className="text-sm font-semibold">{item.unit}</span></p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-3 text-xs leading-5 text-slate-500">
+              {summaryStatus === 'connected' && pythonSummary?.note}
+              {summaryStatus === 'loading' && 'Loading organizer-confirmed quantities…'}
+              {summaryStatus === 'empty' && 'Verify an activity to see its quantity included in the summary.'}
+              {summaryStatus === 'unconfigured' && 'To enable Python summaries, set VITE_API_BASE_URL to the running API address. The local activity record remains available.'}
+              {summaryStatus === 'unavailable' && 'The Python API could not be reached. Your saved browser record remains available.'}
+            </p>
+          </section>
           <div className="mt-8 grid gap-6 lg:grid-cols-[1.2fr_.8fr]">
             <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-gray-800 dark:bg-gray-900"><div className="flex items-center justify-between"><h3 className="text-xl font-extrabold">My activity</h3><span className="text-sm text-slate-500">{joined.length + verified.length} records</span></div><div className="mt-5 space-y-3">{[...joined.filter((a) => !saved.verified.includes(a.id)), ...verified].map((activity) => <div key={activity.id} className="flex flex-col justify-between gap-3 rounded-xl bg-slate-50 p-4 sm:flex-row sm:items-center dark:bg-gray-800"><div><div className="flex items-center gap-2 font-bold">{activity.title}{saved.verified.includes(activity.id) && <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-[10px] font-bold uppercase text-green-800"><BadgeCheck size={12} /> Verified</span>}</div><p className="mt-1 text-sm text-slate-500">{activity.place} · {activity.date}</p></div><div className="text-sm font-extrabold text-green-800 dark:text-lime-300">{saved.verified.includes(activity.id) ? `+${activity.points} points` : 'Awaiting attendance'}</div></div>)}{joined.length === 0 && <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center"><TreePine className="mx-auto text-green-700" /><p className="mt-3 font-bold">Your first action starts here</p><p className="mt-1 text-sm text-slate-500">Join an activity and it will appear in this list.</p><button onClick={() => setTab('discover')} className="mt-4 font-bold text-green-800">Browse activities <ArrowRight className="ml-1 inline" size={15} /></button></div>}</div></div>
             <div className="rounded-2xl bg-[#173d2d] p-6 text-white"><div className="flex items-center gap-3"><div className="rounded-xl bg-lime-300/15 p-3 text-lime-200"><Sprout /></div><div><p className="text-sm text-green-100/70">Your impact so far</p><h3 className="text-xl font-extrabold">Actions that add up</h3></div></div><div className="mt-6 space-y-4">{verified.length ? verified.map((activity) => <div key={activity.id} className="flex gap-3 border-t border-white/10 pt-4"><Check className="mt-0.5 text-lime-300" size={18} /><div><p className="font-bold">{activity.impact}</p><p className="mt-1 text-xs text-green-100/60">Recorded after organizer confirmation</p></div></div>) : <p className="rounded-xl bg-white/5 p-4 text-sm leading-6 text-green-50/75">Verified impact will appear here once an organizer confirms attendance. Activity estimates are not counted as completed impact.</p>}</div></div>
