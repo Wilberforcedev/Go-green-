@@ -43,6 +43,8 @@ uvicorn backend.main:app --reload
 
 The API runs at `http://127.0.0.1:8000`. Interactive endpoint documentation is available at `http://127.0.0.1:8000/docs`.
 
+To show API summaries in the React app, start the API, then in a second terminal copy `.env.example` to `.env.local` and run `npm run dev`. In Windows PowerShell, use `Copy-Item .env.example .env.local`. Restart Vite after changing this setting. The **My impact** tab sends only the demo actions marked verified to the API. If the service is not configured or cannot be reached, the app keeps using its browser-saved demo data.
+
 - `GET /api/health` checks that the service is responding.
 - `POST /api/impact/summary` groups submitted activity quantities, such as seedlings planted or kilograms of waste sorted.
 
