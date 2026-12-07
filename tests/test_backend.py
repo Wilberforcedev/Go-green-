@@ -134,6 +134,10 @@ class TestBackendApi:
         assert checked_in.status_code == 200
         assert checked_in.json()["status"] == "attended"
         assert participant_client.get("/api/my/registrations").json()["registrations"][0]["status"] == "attended"
+        audit_events = self.client.get(f"/api/activities/{activity_id}/audit")
+        assert audit_events.status_code == 200
+        assert [event["action"] for event in audit_events.json()["events"]] == ["checked_in", "registered"]
+        assert audit_events.json()["events"][0]["actor_name"] == "Test Member"
         repeated_check_in = self.client.post(
             f"/api/activities/{activity_id}/registrations/{participant['id']}/check-in"
         )
@@ -180,8 +184,11 @@ class TestBackendApi:
             },
         )
         assert other_participant.delete(f"/api/activities/{activity_id}/registrations").status_code == 404
+        assert other_participant.get(f"/api/activities/{activity_id}/audit").status_code == 403
         assert participant.delete(f"/api/activities/{activity_id}/registrations").status_code == 204
         assert participant.get("/api/my/registrations").json()["registrations"] == []
+        audit_events = self.client.get(f"/api/activities/{activity_id}/audit")
+        assert [event["action"] for event in audit_events.json()["events"]] == ["cancelled", "registered"]
         assert other_participant.post(f"/api/activities/{activity_id}/registrations").status_code == 201
         assert participant.delete(f"/api/activities/{activity_id}/registrations").status_code == 404
         participant.close()

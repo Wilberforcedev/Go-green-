@@ -13,7 +13,7 @@ The Impact Hub is an interactive front-end prototype for four core journeys:
 
 ### Demo limitations
 
-The activity catalog, point values, and reward examples are sample content. The React Impact Hub still saves its demo sign-ups, confirmations, and points in the current browser; its screens are not yet connected to the account and event API below. The API uses SQLite to share accounts, events, registrations, and check-ins between clients using that API. The reward cards are concepts, not live offers. Before real use, add account recovery, email verification, rate limiting, audit history, production database backups, and verification of activity and impact data with local partners.
+The activity catalog, point values, and reward examples are sample content. The React Impact Hub still saves its demo sign-ups, confirmations, and points in the current browser; its screens are not yet connected to the account and event API below. The API uses SQLite to share accounts, events, registrations, check-ins, and a limited history of registration changes between clients using that API. The reward cards are concepts, not live offers. Before real use, add account recovery, email verification, rate limiting, a broader security audit trail, production database backups, and verification of activity and impact data with local partners.
 
 ## Run locally
 
@@ -65,7 +65,8 @@ To show API summaries in the React app, start the API, then in a second terminal
 - `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`, and `POST /api/auth/logout` manage accounts and sessions. Sessions use an HTTP-only, SameSite=Lax cookie.
 - `GET /api/activities` lists activities. Organizers create activities with `POST /api/activities`.
 - Signed-in participants register with `POST /api/activities/{activity_id}/registrations`.
-- Organizers view registrations at `GET /api/activities/{activity_id}/registrations` and check in a registered participant after the activity starts.
+- Participants can cancel their own registration before the activity starts with `DELETE /api/activities/{activity_id}/registrations`.
+- Organizers view registrations at `GET /api/activities/{activity_id}/registrations`, check in a registered participant after the activity starts, and review the last 100 registration changes at `GET /api/activities/{activity_id}/audit`.
 - `GET /api/health` checks that the service is responding.
 - `POST /api/impact/summary` groups submitted activity quantities, such as seedlings planted or kilograms of waste sorted.
 

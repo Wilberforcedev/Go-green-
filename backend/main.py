@@ -170,8 +170,17 @@ def _initialize_database(database_path: Path) -> None:
                 checked_in_at TEXT,
                 PRIMARY KEY (activity_id, participant_id)
             );
+            CREATE TABLE IF NOT EXISTS activity_audit (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                activity_id TEXT NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+                participant_id TEXT NOT NULL REFERENCES users(id),
+                actor_id TEXT NOT NULL REFERENCES users(id),
+                action TEXT NOT NULL CHECK (action IN ('registered', 'cancelled', 'checked_in')),
+                created_at TEXT NOT NULL
+            );
             CREATE INDEX IF NOT EXISTS idx_activities_starts_at ON activities(starts_at);
             CREATE INDEX IF NOT EXISTS idx_registrations_activity ON registrations(activity_id);
+            CREATE INDEX IF NOT EXISTS idx_activity_audit_activity ON activity_audit(activity_id, created_at);
             """
         )
 
@@ -426,6 +435,10 @@ def create_app(
                     "INSERT INTO registrations (activity_id, participant_id, registered_at) VALUES (?, ?, ?)",
                     (activity_id, user["id"], registered_at),
                 )
+                connection.execute(
+                    "INSERT INTO activity_audit (activity_id, participant_id, actor_id, action, created_at) VALUES (?, ?, ?, 'registered', ?)",
+                    (activity_id, user["id"], user["id"], registered_at),
+                )
         except sqlite3.IntegrityError as error:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Could not save registration") from error
         return {"activity_id": activity_id, "status": "registered"}
@@ -451,10 +464,39 @@ def create_app(
             if registration["status"] != "registered":
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Attended registrations cannot be cancelled")
             connection.execute(
+                "INSERT INTO activity_audit (activity_id, participant_id, actor_id, action, created_at) VALUES (?, ?, ?, 'cancelled', ?)",
+                (activity_id, user["id"], user["id"], datetime.now(timezone.utc).isoformat()),
+            )
+            connection.execute(
                 "DELETE FROM registrations WHERE activity_id = ? AND participant_id = ?",
                 (activity_id, user["id"]),
             )
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @app.get("/api/activities/{activity_id}/audit")
+    def list_activity_audit(activity_id: str, user: dict[str, str] = Depends(organizer_user)) -> dict[str, list[dict]]:
+        with _database(db_path) as connection:
+            activity = connection.execute(
+                "SELECT id FROM activities WHERE id = ? AND created_by = ?",
+                (activity_id, user["id"]),
+            ).fetchone()
+            if not activity:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Activity not found")
+            rows = connection.execute(
+                """
+                SELECT activity_audit.action, activity_audit.created_at,
+                       participants.display_name AS participant_name,
+                       actors.display_name AS actor_name
+                FROM activity_audit
+                JOIN users AS participants ON participants.id = activity_audit.participant_id
+                JOIN users AS actors ON actors.id = activity_audit.actor_id
+                WHERE activity_audit.activity_id = ?
+                ORDER BY activity_audit.created_at DESC, activity_audit.id DESC
+                LIMIT 100
+                """,
+                (activity_id,),
+            ).fetchall()
+        return {"events": [dict(row) for row in rows]}
 
     @app.get("/api/activities/{activity_id}/registrations")
     def list_registrations(activity_id: str, user: dict[str, str] = Depends(organizer_user)) -> dict[str, list[dict]]:
@@ -503,6 +545,10 @@ def create_app(
                 if not registration:
                     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Participant registration not found")
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Participant is already checked in")
+            connection.execute(
+                "INSERT INTO activity_audit (activity_id, participant_id, actor_id, action, created_at) VALUES (?, ?, ?, 'checked_in', ?)",
+                (activity_id, participant_id, user["id"], checked_in_at),
+            )
         return {"activity_id": activity_id, "participant_id": participant_id, "status": "attended"}
 
     @app.post("/api/impact/summary")

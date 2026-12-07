@@ -30,6 +30,12 @@ type Attendee = {
   status: 'registered' | 'attended';
   checked_in_at: string | null;
 };
+type AuditEvent = {
+  action: 'registered' | 'cancelled' | 'checked_in';
+  created_at: string;
+  participant_name: string;
+  actor_name: string;
+};
 
 const apiBase = import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, '');
 const categories = ['Tree planting', 'Clean-ups', 'Learning', 'Clean energy'] as const;
@@ -78,6 +84,7 @@ export default function SharedImpactPortal() {
   const [activities, setActivities] = useState<Activity[]>([]);
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [attendees, setAttendees] = useState<Attendee[]>([]);
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [selectedActivity, setSelectedActivity] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -212,11 +219,16 @@ export default function SharedImpactPortal() {
   const loadAttendees = async (activityId: string) => {
     setSelectedActivity(activityId);
     setAttendees([]);
+    setAuditEvents([]);
     if (!activityId) return;
     setError('');
     try {
-      const result = await apiRequest<{ registrations: Attendee[] }>(`/api/activities/${activityId}/registrations`);
-      setAttendees(result.registrations);
+      const [registrationResult, auditResult] = await Promise.all([
+        apiRequest<{ registrations: Attendee[] }>(`/api/activities/${activityId}/registrations`),
+        apiRequest<{ events: AuditEvent[] }>(`/api/activities/${activityId}/audit`),
+      ]);
+      setAttendees(registrationResult.registrations);
+      setAuditEvents(auditResult.events);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not load registrations.');
     }
@@ -246,6 +258,7 @@ export default function SharedImpactPortal() {
       setActivities([]);
       setRegistrations([]);
       setAttendees([]);
+      setAuditEvents([]);
       setMessage('You are signed out.');
       setError('');
     } catch (reason) {
@@ -342,6 +355,7 @@ export default function SharedImpactPortal() {
         <h3 className="text-lg font-extrabold">Organizer check-in</h3>
         <label className="mt-3 block text-sm font-semibold">Your activity<select value={selectedActivity} onChange={(event) => loadAttendees(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950"><option value="">Choose an activity</option>{ownActivities.map((activity) => <option key={activity.id} value={activity.id}>{activity.title}</option>)}</select></label>
         <div className="mt-4 space-y-2">{attendees.map((attendee) => <div key={attendee.participant_id} className="flex flex-col justify-between gap-3 rounded-xl bg-slate-50 p-3 sm:flex-row sm:items-center dark:bg-gray-800"><div><p className="text-sm font-bold">{attendee.display_name}</p><p className="text-xs text-slate-500">{attendee.email} · {attendee.status === 'attended' ? 'Attendance confirmed' : 'Registered'}</p></div><button disabled={busy || attendee.status === 'attended' || !activities.find((activity) => activity.id === selectedActivity) || new Date(activities.find((activity) => activity.id === selectedActivity)?.starts_at ?? 0) > new Date()} onClick={() => checkIn(attendee.participant_id)} className="rounded-lg bg-green-800 px-3 py-2 text-xs font-bold text-white disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-gray-700 dark:disabled:text-gray-400">{attendee.status === 'attended' ? 'Checked in' : 'Confirm attendance'}</button></div>)}{selectedActivity && attendees.length === 0 && <p className="text-sm text-slate-500">No registrations for this activity yet.</p>}</div>
+        {selectedActivity && <div className="mt-6 border-t border-slate-100 pt-4 dark:border-gray-800"><h4 className="text-sm font-extrabold">Recent activity history</h4>{auditEvents.length ? <ol className="mt-3 space-y-2">{auditEvents.slice(0, 8).map((event, index) => <li key={`${event.created_at}-${event.action}-${index}`} className="rounded-lg bg-slate-50 px-3 py-2 text-xs leading-5 dark:bg-gray-800"><span className="font-bold">{event.participant_name}</span> {event.action === 'registered' ? 'registered for the event' : event.action === 'cancelled' ? 'cancelled their registration' : `was checked in by ${event.actor_name}`}<span className="block text-slate-500">{formatDate(event.created_at)}</span></li>)}</ol> : <p className="mt-2 text-xs text-slate-500">Registration and attendance changes will appear here.</p>}</div>}
         <p className="mt-4 text-xs leading-5 text-slate-500">You can only see registrations for activities you created. Check-in opens after the activity start time.</p>
       </div>
     </div>}
