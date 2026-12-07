@@ -73,6 +73,9 @@ class TestBackendApi:
         registered = participant_client.post(f"/api/activities/{activity_id}/registrations")
         assert registered.status_code == 201
         assert registered.json()["status"] == "registered"
+        my_registrations = participant_client.get("/api/my/registrations")
+        assert my_registrations.status_code == 200
+        assert my_registrations.json()["registrations"][0]["activity_id"] == activity_id
 
         duplicate = participant_client.post(f"/api/activities/{activity_id}/registrations")
         assert duplicate.status_code == 409
@@ -130,6 +133,7 @@ class TestBackendApi:
         )
         assert checked_in.status_code == 200
         assert checked_in.json()["status"] == "attended"
+        assert participant_client.get("/api/my/registrations").json()["registrations"][0]["status"] == "attended"
         repeated_check_in = self.client.post(
             f"/api/activities/{activity_id}/registrations/{participant['id']}/check-in"
         )

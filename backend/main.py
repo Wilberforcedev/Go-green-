@@ -349,12 +349,28 @@ def create_app(
         with _database(db_path) as connection:
             rows = connection.execute(
                 """
-                SELECT a.id, a.title, a.description, a.category, a.place, a.starts_at, a.capacity,
+                SELECT a.id, a.title, a.description, a.category, a.place, a.starts_at, a.capacity, a.created_by,
                        (SELECT COUNT(*) FROM registrations r WHERE r.activity_id = a.id) AS registered_count
                 FROM activities a ORDER BY a.starts_at
                 """
             ).fetchall()
         return {"activities": [dict(row) for row in rows]}
+
+    @app.get("/api/my/registrations")
+    def list_my_registrations(user: dict[str, str] = Depends(current_user)) -> dict[str, list[dict]]:
+        with _database(db_path) as connection:
+            rows = connection.execute(
+                """
+                SELECT registrations.activity_id, registrations.status,
+                       registrations.registered_at, registrations.checked_in_at,
+                       activities.title, activities.category, activities.place,
+                       activities.starts_at
+                FROM registrations JOIN activities ON activities.id = registrations.activity_id
+                WHERE registrations.participant_id = ? ORDER BY activities.starts_at
+                """,
+                (user["id"],),
+            ).fetchall()
+        return {"registrations": [dict(row) for row in rows]}
 
     @app.post("/api/activities", status_code=status.HTTP_201_CREATED)
     def create_activity(payload: ActivityCreate, user: dict[str, str] = Depends(organizer_user)) -> dict:

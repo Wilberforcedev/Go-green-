@@ -4,6 +4,7 @@ import {
   Clock3, Coins, Filter, Leaf, MapPin, Search, ShieldCheck, Sprout,
   TreePine, Users, Zap,
 } from 'lucide-react';
+import SharedImpactPortal from '../components/ImpactHub/SharedImpactPortal';
 
 type Category = 'All activities' | 'Tree planting' | 'Clean-ups' | 'Learning' | 'Clean energy';
 type Activity = {
@@ -81,7 +82,7 @@ export default function ImpactHub() {
   const [category, setCategory] = useState<Category>('All activities');
   const [location, setLocation] = useState('All locations');
   const [search, setSearch] = useState('');
-  const [tab, setTab] = useState<'discover' | 'my-impact' | 'organizer'>('discover');
+  const [tab, setTab] = useState<'discover' | 'my-impact' | 'organizer' | 'community'>('discover');
   const [showPoints, setShowPoints] = useState(false);
   const [pythonSummary, setPythonSummary] = useState<ImpactSummary | null>(null);
   const [summaryStatus, setSummaryStatus] = useState<'idle' | 'loading' | 'connected' | 'empty' | 'unconfigured' | 'unavailable'>('idle');
@@ -184,7 +185,7 @@ export default function ImpactHub() {
 
       <main className="mx-auto max-w-7xl px-5 pb-20 sm:px-8">
         <div className="-mt-5 flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm dark:border-gray-800 dark:bg-gray-900">
-          {([['discover', 'Discover activities'], ['my-impact', 'My impact'], ['organizer', 'Organizer check-in']] as const).map(([key, label]) => (
+          {([['discover', 'Discover activities'], ['my-impact', 'My impact'], ['organizer', 'Organizer check-in'], ['community', 'Community & learning']] as const).map(([key, label]) => (
             <button key={key} onClick={() => setTab(key)} className={`rounded-xl px-4 py-3 text-sm font-bold transition ${tab === key ? 'bg-[#174b35] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100 dark:text-gray-300 dark:hover:bg-gray-800'}`}>{label}</button>
           ))}
         </div>
@@ -255,6 +256,8 @@ export default function ImpactHub() {
             <div className="rounded-2xl border border-slate-200 bg-white p-6 dark:border-gray-800 dark:bg-gray-900"><div className="flex items-center justify-between"><div><h3 className="text-xl font-extrabold">Participant check-in</h3><p className="mt-1 text-sm text-slate-500">{joined.length} participant sign-ups in this browser</p></div><span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">Demo records</span></div><div className="mt-5 space-y-3">{joined.map((activity) => { const isVerified = saved.verified.includes(activity.id); return <div key={activity.id} className="flex flex-col justify-between gap-4 rounded-xl bg-slate-50 p-4 sm:flex-row sm:items-center dark:bg-gray-800"><div><p className="font-bold">Demo participant</p><p className="mt-1 text-sm text-slate-500">{activity.title} · {activity.date}</p><p className="mt-1 flex items-center gap-1 text-xs text-slate-500"><Clock3 size={13} />Attendance {isVerified ? 'confirmed' : 'not yet confirmed'}</p></div><button disabled={isVerified} onClick={() => updateSaved({ ...saved, verified: [...saved.verified, activity.id] })} className="rounded-lg bg-green-800 px-4 py-2.5 text-sm font-bold text-white disabled:bg-green-100 disabled:text-green-900 dark:disabled:bg-green-900/50 dark:disabled:text-green-200">{isVerified ? <><BadgeCheck size={15} className="mr-1 inline" /> Verified</> : 'Confirm attendance'}</button></div>; })}{joined.length === 0 && <div className="rounded-xl border border-dashed border-slate-300 p-10 text-center"><Users className="mx-auto text-slate-400" /><p className="mt-3 font-bold">No sign-ups to check in</p><p className="mt-1 text-sm text-slate-500">Join an activity in this browser to see the organizer flow.</p></div>}</div></div>
           </div>
         </section>}
+
+        {tab === 'community' && <div className="pt-10"><SharedImpactPortal /></div>}
 
         <div className="mt-12 flex items-start gap-3 rounded-xl border border-slate-200 bg-white/70 p-4 text-xs leading-5 text-slate-500 dark:border-gray-800 dark:bg-gray-900"><HelpCircle className="mt-0.5 shrink-0" size={16} /><p><strong>Prototype data:</strong> activities, rolling dates and reward concepts are sample content. Sign-ups, points and confirmations are saved locally in this browser; they are not shared with organizers or other participants. No impact claims are made until an action is verified.</p></div>
       </main>
