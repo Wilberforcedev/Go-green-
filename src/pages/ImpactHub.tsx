@@ -100,13 +100,15 @@ export default function ImpactHub() {
   useEffect(() => {
     if (tab !== 'my-impact') return;
 
+    const verifiedActions = activities.filter((activity) => saved.verified.includes(activity.id));
+
     const apiBaseUrl = import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, '');
     if (!apiBaseUrl) {
       setPythonSummary(null);
       setSummaryStatus('unconfigured');
       return;
     }
-    if (verified.length === 0) {
+    if (verifiedActions.length === 0) {
       setPythonSummary(null);
       setSummaryStatus('empty');
       return;
@@ -118,7 +120,7 @@ export default function ImpactHub() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        actions: verified.map(({ summaryKind, summaryQuantity }) => ({
+        actions: verifiedActions.map(({ summaryKind, summaryQuantity }) => ({
           kind: summaryKind,
           quantity: summaryQuantity,
         })),
