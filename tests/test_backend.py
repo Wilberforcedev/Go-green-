@@ -156,6 +156,37 @@ class TestBackendApi:
         anonymous = self.client.post("/api/activities", json={})
         assert anonymous.status_code == 401
 
+    def test_participant_can_cancel_own_upcoming_registration(self) -> None:
+        self.register("organizer@example.org", "test-organizer-invite")
+        activity_id = self.create_activity()
+        participant = TestClient(self.app)
+        participant.post(
+            "/api/auth/register",
+            json={
+                "display_name": "Test Participant",
+                "email": "participant@example.org",
+                "password": "correct-horse-battery",
+            },
+        )
+        assert participant.post(f"/api/activities/{activity_id}/registrations").status_code == 201
+
+        other_participant = TestClient(self.app)
+        other_participant.post(
+            "/api/auth/register",
+            json={
+                "display_name": "Another Participant",
+                "email": "another@example.org",
+                "password": "correct-horse-battery",
+            },
+        )
+        assert other_participant.delete(f"/api/activities/{activity_id}/registrations").status_code == 404
+        assert participant.delete(f"/api/activities/{activity_id}/registrations").status_code == 204
+        assert participant.get("/api/my/registrations").json()["registrations"] == []
+        assert other_participant.post(f"/api/activities/{activity_id}/registrations").status_code == 201
+        assert participant.delete(f"/api/activities/{activity_id}/registrations").status_code == 404
+        participant.close()
+        other_participant.close()
+
     def test_impact_summary_still_aggregates_quantities(self) -> None:
         response = self.client.post(
             "/api/impact/summary",

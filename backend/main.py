@@ -245,7 +245,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=allowed_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST"],
+        allow_methods=["DELETE", "GET", "POST"],
         allow_headers=["Content-Type"],
     )
     app.state.database_path = db_path
@@ -429,6 +429,32 @@ def create_app(
         except sqlite3.IntegrityError as error:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Could not save registration") from error
         return {"activity_id": activity_id, "status": "registered"}
+
+    @app.delete("/api/activities/{activity_id}/registrations", status_code=status.HTTP_204_NO_CONTENT)
+    def cancel_registration(activity_id: str, user: dict[str, str] = Depends(current_user)) -> Response:
+        if user["role"] != "participant":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only participants can cancel a registration")
+        with _database(db_path) as connection:
+            activity = connection.execute(
+                "SELECT starts_at FROM activities WHERE id = ?", (activity_id,)
+            ).fetchone()
+            if not activity:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Activity not found")
+            if datetime.fromisoformat(activity["starts_at"]) <= datetime.now(timezone.utc):
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Registration can no longer be cancelled")
+            registration = connection.execute(
+                "SELECT status FROM registrations WHERE activity_id = ? AND participant_id = ?",
+                (activity_id, user["id"]),
+            ).fetchone()
+            if not registration:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Registration not found")
+            if registration["status"] != "registered":
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Attended registrations cannot be cancelled")
+            connection.execute(
+                "DELETE FROM registrations WHERE activity_id = ? AND participant_id = ?",
+                (activity_id, user["id"]),
+            )
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @app.get("/api/activities/{activity_id}/registrations")
     def list_registrations(activity_id: str, user: dict[str, str] = Depends(organizer_user)) -> dict[str, list[dict]]:

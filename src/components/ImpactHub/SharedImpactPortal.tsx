@@ -170,6 +170,21 @@ export default function SharedImpactPortal() {
     }
   };
 
+  const cancelRegistration = async (activityId: string) => {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      await apiRequest(`/api/activities/${activityId}/registrations`, { method: 'DELETE' });
+      setMessage('Your registration was cancelled and the place is available again.');
+      await refreshWorkspace();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not cancel this registration.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const createActivity = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setBusy(true);
@@ -308,7 +323,7 @@ export default function SharedImpactPortal() {
       {activities.length === 0 && <p className="rounded-xl border border-dashed border-slate-300 p-6 text-sm text-slate-500">No shared activities have been published yet.</p>}
     </div>
 
-    {user.role === 'participant' && <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900"><h3 className="text-lg font-extrabold">My registrations</h3>{registrations.length ? <ul className="mt-3 space-y-2">{registrations.map((registration) => <li key={registration.activity_id} className="flex flex-col justify-between gap-1 rounded-xl bg-slate-50 p-3 text-sm sm:flex-row dark:bg-gray-800"><span className="font-semibold">{registration.title} · {formatDate(registration.starts_at)}</span><span className="text-slate-500">{registration.status === 'attended' ? 'Attendance confirmed' : 'Registered'}</span></li>)}</ul> : <p className="mt-2 text-sm text-slate-500">Your registrations will appear here.</p>}</div>}
+    {user.role === 'participant' && <div className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900"><h3 className="text-lg font-extrabold">My registrations</h3>{registrations.length ? <ul className="mt-3 space-y-2">{registrations.map((registration) => { const upcoming = new Date(registration.starts_at) > new Date(); return <li key={registration.activity_id} className="flex flex-col justify-between gap-2 rounded-xl bg-slate-50 p-3 text-sm sm:flex-row sm:items-center dark:bg-gray-800"><div><p className="font-semibold">{registration.title} · {formatDate(registration.starts_at)}</p><span className="text-slate-500">{registration.status === 'attended' ? 'Attendance confirmed' : 'Registered'}</span></div>{registration.status === 'registered' && upcoming && <button disabled={busy} onClick={() => cancelRegistration(registration.activity_id)} className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/30">Cancel registration</button>}</li>; })}</ul> : <p className="mt-2 text-sm text-slate-500">Your registrations will appear here.</p>}</div>}
 
     {user.role === 'organizer' && <div className="grid gap-5 lg:grid-cols-2">
       <form onSubmit={createActivity} className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
