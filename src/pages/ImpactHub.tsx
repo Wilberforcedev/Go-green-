@@ -5,6 +5,7 @@ import {
   TreePine, Users, Zap,
 } from 'lucide-react';
 import SharedImpactPortal from '../components/ImpactHub/SharedImpactPortal';
+import GreenGuideChat from '../components/ImpactHub/GreenGuideChat';
 
 type Category = 'All activities' | 'Tree planting' | 'Clean-ups' | 'Learning' | 'Clean energy';
 type Activity = {
@@ -261,6 +262,7 @@ export default function ImpactHub() {
 
         <div className="mt-12 flex items-start gap-3 rounded-xl border border-slate-200 bg-white/70 p-4 text-xs leading-5 text-slate-500 dark:border-gray-800 dark:bg-gray-900"><HelpCircle className="mt-0.5 shrink-0" size={16} /><p><strong>Prototype data:</strong> activities, rolling dates and reward concepts are sample content. Sign-ups, points and confirmations are saved locally in this browser; they are not shared with organizers or other participants. No impact claims are made until an action is verified.</p></div>
       </main>
+      <GreenGuideChat />
     </div>
   );
 }
