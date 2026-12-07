@@ -66,11 +66,11 @@ function formatDate(value: string): string {
 }
 
 const topics = [
-  { title: 'Sorting waste at home', area: 'Waste reduction', detail: 'Separate food scraps, clean recyclables, and residual waste. Keep paper and plastic dry, and check what local collectors accept.', action: 'Start with three clearly labelled containers.' },
-  { title: 'Protecting wetlands', area: 'Water and biodiversity', detail: 'Wetlands store floodwater, filter runoff, and provide habitat. Avoid dumping waste, draining wetland edges, or planting species that do not belong there.', action: 'Join a local wetland clean-up or native planting day.' },
-  { title: 'Caring for young trees', area: 'Restoration', detail: 'Choose suitable native species, protect seedlings from trampling, and water them during dry spells while they establish.', action: 'Ask the organizer how seedlings will be monitored after planting.' },
-  { title: 'Using solar safely', area: 'Clean energy', detail: 'Match a solar system to the appliances it must power. Use compatible batteries and controllers, and have wiring checked by a qualified installer.', action: 'List your essential appliances before choosing a system.' },
-  { title: 'Saving and protecting water', area: 'Water conservation', detail: 'Fix leaks, keep rubbish and chemicals away from drains and streams, and use water carefully during dry periods.', action: 'Check taps and storage tanks for leaks this week.' },
+  { title: 'Sorting waste at home', area: 'Waste reduction', detail: 'Separate food scraps, clean recyclables, and residual waste. Keep paper and plastic dry, and check what local collectors accept.', action: 'Start with three clearly labelled containers.', question: 'What should you do before placing packaging in a recycling container?', options: ['Keep it clean and check local collection rules', 'Mix it with food scraps', 'Assume every plastic type is accepted'], answer: 0, explanation: 'Clean, sorted materials are easier to reuse. Local collectors decide which materials they can accept.' },
+  { title: 'Protecting wetlands', area: 'Water and biodiversity', detail: 'Wetlands store floodwater, filter runoff, and provide habitat. Avoid dumping waste, draining wetland edges, or planting species that do not belong there.', action: 'Join a local wetland clean-up or native planting day.', question: 'Which action helps protect a wetland?', options: ['Drain the edge for extra space', 'Keep waste and harmful chemicals out', 'Plant any fast-growing species'], answer: 1, explanation: 'Keeping pollution and dumping out protects water quality and the plants and animals that depend on the wetland.' },
+  { title: 'Caring for young trees', area: 'Restoration', detail: 'Choose suitable native species, protect seedlings from trampling, and water them during dry spells while they establish.', action: 'Ask the organizer how seedlings will be monitored after planting.', question: 'What helps a newly planted seedling survive?', options: ['Leave it unprotected in a busy path', 'Water it during dry spells and monitor it', 'Plant it without checking whether the species is suitable'], answer: 1, explanation: 'Choosing an appropriate species and caring for it as it establishes improves the chance that it will survive.' },
+  { title: 'Using solar safely', area: 'Clean energy', detail: 'Match a solar system to the appliances it must power. Use compatible batteries and controllers, and have wiring checked by a qualified installer.', action: 'List your essential appliances before choosing a system.', question: 'Before buying a solar system, what is a useful first step?', options: ['List the appliances and their power needs', 'Connect any battery that fits', 'Skip the charge controller'], answer: 0, explanation: 'Understanding your energy needs helps size the system and select compatible equipment. A qualified installer should check wiring.' },
+  { title: 'Saving and protecting water', area: 'Water conservation', detail: 'Fix leaks, keep rubbish and chemicals away from drains and streams, and use water carefully during dry periods.', action: 'Check taps and storage tanks for leaks this week.', question: 'Which is a practical way to protect local water?', options: ['Pour chemicals into a roadside drain', 'Ignore a leaking tap', 'Keep rubbish and chemicals away from streams'], answer: 2, explanation: 'Drains may carry pollution to streams. Preventing leaks and keeping chemicals out helps conserve clean water.' },
 ];
 
 export default function SharedImpactPortal() {
@@ -366,5 +366,60 @@ export default function SharedImpactPortal() {
 }
 
 function TopicCards() {
-  return <section className="rounded-2xl border border-green-100 bg-green-50/70 p-5 dark:border-green-900 dark:bg-green-950/20"><div className="flex items-center gap-3"><span className="rounded-xl bg-green-100 p-2.5 text-green-800 dark:bg-green-900/50 dark:text-lime-200"><Sprout size={20} /></span><div><p className="text-xs font-bold uppercase tracking-widest text-green-700 dark:text-lime-300">Community learning</p><h3 className="text-xl font-black">Practical environmental topics</h3></div></div><div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">{topics.map((topic) => <article key={topic.title} className="rounded-xl border border-green-100 bg-white p-4 dark:border-green-900 dark:bg-gray-900"><p className="text-xs font-bold uppercase tracking-wider text-green-700 dark:text-lime-300">{topic.area}</p><h4 className="mt-1 font-extrabold">{topic.title}</h4><p className="mt-2 text-sm leading-6 text-slate-600 dark:text-gray-400">{topic.detail}</p><p className="mt-3 flex gap-2 text-xs font-semibold text-green-900 dark:text-green-100"><Check size={14} className="mt-0.5 shrink-0" />{topic.action}</p></article>)}</div><p className="mt-3 flex items-start gap-2 text-xs leading-5 text-slate-500"><AlertCircle size={14} className="mt-0.5 shrink-0" />Guidance is introductory. Follow local regulations and use qualified professionals for electrical, water-treatment, and other safety-critical work.</p></section>;
+  const [openTopic, setOpenTopic] = useState<string | null>(null);
+  const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [completed, setCompleted] = useState<string[]>(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem('green-mates-learning-complete') ?? '[]');
+      return Array.isArray(saved)
+        ? saved.filter((title): title is string => typeof title === 'string' && topics.some((topic) => topic.title === title))
+        : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const chooseAnswer = (title: string, answerIndex: number, isCorrect: boolean) => {
+    setAnswers((current) => ({ ...current, [title]: answerIndex }));
+    if (!isCorrect) return;
+    setCompleted((current) => {
+      const next = current.includes(title) ? current : [...current, title];
+      try {
+        localStorage.setItem('green-mates-learning-complete', JSON.stringify(next));
+      } catch {
+        // Learning stays usable when browser storage is unavailable.
+      }
+      return next;
+    });
+  };
+
+  return <section className="rounded-2xl border border-green-100 bg-green-50/70 p-5 dark:border-green-900 dark:bg-green-950/20">
+    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+      <div className="flex items-center gap-3"><span className="rounded-xl bg-green-100 p-2.5 text-green-800 dark:bg-green-900/50 dark:text-lime-200"><Sprout size={20} /></span><div><p className="text-xs font-bold uppercase tracking-widest text-green-700 dark:text-lime-300">Community learning</p><h3 className="text-xl font-black">Practical environmental topics</h3></div></div>
+      <p className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-green-900 dark:bg-gray-900 dark:text-lime-200" aria-live="polite">{completed.length} of {topics.length} topics completed</p>
+    </div>
+    <p className="mt-3 text-sm text-slate-600 dark:text-gray-400">Open a topic, read the practical tip, and answer a quick question to check what you learned.</p>
+    <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">{topics.map((topic) => {
+      const isOpen = openTopic === topic.title;
+      const isComplete = completed.includes(topic.title);
+      const chosen = answers[topic.title];
+      const answeredCorrectly = isComplete || chosen === topic.answer;
+      return <article key={topic.title} className="overflow-hidden rounded-xl border border-green-100 bg-white dark:border-green-900 dark:bg-gray-900">
+        <button type="button" aria-expanded={isOpen} onClick={() => setOpenTopic(isOpen ? null : topic.title)} className="w-full p-4 text-left transition hover:bg-green-50 dark:hover:bg-green-950/30">
+          <span className="text-xs font-bold uppercase tracking-wider text-green-700 dark:text-lime-300">{topic.area}</span>
+          <span className="mt-1 flex items-center justify-between gap-3 font-extrabold">{topic.title}<span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-bold uppercase ${isComplete ? 'bg-green-100 text-green-800 dark:bg-green-900/60 dark:text-lime-200' : 'bg-slate-100 text-slate-600 dark:bg-gray-800 dark:text-gray-300'}`}>{isComplete ? 'Completed' : isOpen ? 'Close' : 'Explore'}</span></span>
+          <span className="mt-2 block text-sm leading-6 text-slate-600 dark:text-gray-400">{topic.detail}</span>
+          <span className="mt-3 flex gap-2 text-xs font-semibold text-green-900 dark:text-green-100"><Check size={14} className="mt-0.5 shrink-0" />{topic.action}</span>
+        </button>
+        {isOpen && <div className="border-t border-green-100 p-4 dark:border-green-900"><p className="text-sm font-extrabold">Quick check</p><p className="mt-1 text-sm leading-5 text-slate-600 dark:text-gray-300">{topic.question}</p><div className="mt-3 space-y-2">{topic.options.map((option, index) => {
+          const selected = chosen === index;
+          const correctSelection = selected && index === topic.answer;
+          return <button key={option} type="button" disabled={isComplete} aria-pressed={selected} onClick={() => chooseAnswer(topic.title, index, index === topic.answer)} className={`w-full rounded-lg border px-3 py-2 text-left text-xs leading-5 transition disabled:cursor-default ${correctSelection ? 'border-green-600 bg-green-50 font-bold text-green-900 dark:bg-green-950/50 dark:text-green-100' : selected ? 'border-amber-400 bg-amber-50 text-amber-950 dark:bg-amber-950/40 dark:text-amber-100' : 'border-slate-200 hover:border-green-500 hover:bg-green-50 dark:border-gray-700 dark:hover:bg-green-950/30'}`}>{option}</button>;
+        })}</div>
+          {chosen !== undefined && <p role="status" className={`mt-3 rounded-lg p-3 text-xs leading-5 ${answeredCorrectly ? 'bg-green-50 text-green-900 dark:bg-green-950/40 dark:text-green-100' : 'bg-amber-50 text-amber-900 dark:bg-amber-950/30 dark:text-amber-100'}`}>{answeredCorrectly ? `Correct. ${topic.explanation}` : 'Not quite. Try another answer.'}</p>}
+        </div>}
+      </article>;
+    })}</div>
+    <p className="mt-4 flex items-start gap-2 text-xs leading-5 text-slate-500"><AlertCircle size={14} className="mt-0.5 shrink-0" />Guidance is introductory. Follow local regulations and use qualified professionals for electrical, water-treatment, and other safety-critical work. Your topic progress is saved in this browser.</p>
+  </section>;
 }
