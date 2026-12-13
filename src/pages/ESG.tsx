@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Download, FileText, Leaf, Plus, ShieldCheck, Users } from 'lucide-react';
 
@@ -38,7 +38,7 @@ async function fetchApiRecords(baseUrl: string): Promise<EvidenceRecord[]> {
 async function getApiError(response: Response, fallback: string): Promise<string> {
   try {
     const payload = await response.json() as { detail?: string };
-    return payload.detail ?? fallback;
+    return typeof payload.detail === 'string' ? payload.detail : fallback;
   } catch {
     return fallback;
   }
@@ -98,6 +98,7 @@ export default function ESG() {
   const [message, setMessage] = useState('');
   const [apiUser, setApiUser] = useState<ESGUser | null>(null);
   const [authLoading, setAuthLoading] = useState(Boolean(apiBaseUrl));
+  const [saving, setSaving] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
@@ -143,6 +144,7 @@ export default function ESG() {
 
   const addRecord = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (saving || authBusy || authLoading) return;
     const numericValue = Number(value);
     if (!Number.isFinite(numericValue) || numericValue < 0 || numericValue > 1_000_000_000) {
       setMessage('Enter a value between zero and 1,000,000,000.');
@@ -152,6 +154,7 @@ export default function ESG() {
     const evidenceReference = evidence.trim();
     if (apiBaseUrl && apiUser?.role === 'organizer') {
       setMessage('');
+      setSaving(true);
       try {
         const response = await fetch(apiBaseUrl + '/api/esg/records', {
           method: 'POST',
@@ -166,6 +169,8 @@ export default function ESG() {
       } catch (error) {
         setMessage(error instanceof Error ? error.message : 'Could not save the ESG record.');
         return;
+      } finally {
+        setSaving(false);
       }
     } else {
       const record: EvidenceRecord = {
@@ -200,6 +205,7 @@ export default function ESG() {
 
   const removeRecord = async (id: string) => {
     if (apiBaseUrl && apiUser?.role === 'organizer') {
+      setSaving(true);
       try {
         const response = await fetch(apiBaseUrl + '/api/esg/records/' + encodeURIComponent(id), {
           method: 'DELETE',
@@ -210,6 +216,8 @@ export default function ESG() {
         setMessage('Draft removed from the shared organizer account.');
       } catch (error) {
         setMessage(error instanceof Error ? error.message : 'Could not remove the ESG draft.');
+      } finally {
+        setSaving(false);
       }
       return;
     }
@@ -245,6 +253,7 @@ export default function ESG() {
   };
 
   const signOut = async () => {
+    setAuthBusy(true);
     let resultMessage = '';
     try {
       const response = await fetch(apiBaseUrl + '/api/auth/logout', { method: 'POST', credentials: 'include' });
@@ -254,6 +263,10 @@ export default function ESG() {
     }
     setApiUser(null);
     setRecords([]);
+    setAuthBusy(false);
+    setValue('');
+    setEvidence('');
+    setAuthEmail('');
     setAuthError(resultMessage);
     setMessage('');
   };
@@ -280,7 +293,7 @@ export default function ESG() {
         </div>
       </section>
 
-      <main className="mx-auto max-w-7xl px-5 py-10 sm:px-8">
+      <div className="mx-auto max-w-7xl px-5 py-10 sm:px-8">
         {apiBaseUrl && <section className="mb-8 rounded-2xl border border-slate-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900" aria-labelledby="shared-account-heading">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
             <div>
@@ -288,7 +301,7 @@ export default function ESG() {
               <h2 id="shared-account-heading" className="mt-1 text-xl font-black">Organizer account</h2>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600 dark:text-gray-400">Sign in to save ESG drafts to the API database so they are available across devices. Only organizer accounts can manage these records.</p>
             </div>
-            {apiUser && <button type="button" onClick={signOut} className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-bold dark:border-gray-700">Sign out</button>}
+            {apiUser && <button type="button" disabled={authBusy || authLoading || saving} onClick={signOut} className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-bold dark:border-gray-700">Sign out</button>}
           </div>
           {authLoading ? <p className="mt-4 text-sm text-slate-500">Checking account session…</p> : apiUser ? <p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm dark:bg-gray-800">{apiUser.display_name} · {apiUser.role === 'organizer' ? 'Organizer access' : 'Participant access only'}</p> : <form onSubmit={signIn} className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
             <label className="text-sm font-semibold">Email<input required type="email" autoComplete="username" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950" /></label>
@@ -348,6 +361,7 @@ export default function ESG() {
 
           <div className="space-y-6">
             {(!apiBaseUrl || apiUser?.role === 'organizer') ? <form onSubmit={addRecord} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+              <fieldset disabled={saving || authBusy || authLoading} className="min-w-0 disabled:opacity-60">
               <div className="flex items-center gap-3"><span className="rounded-xl bg-green-100 p-2.5 text-green-800 dark:bg-green-950/50 dark:text-lime-200"><Plus size={19} /></span><div><p className="text-xs font-bold uppercase tracking-widest text-green-700 dark:text-lime-300">{apiBaseUrl ? 'Shared draft' : 'Local draft'}</p><h2 className="text-xl font-black">Add an ESG record</h2></div></div>
               <label className="mt-5 block text-sm font-semibold">Indicator
                 <select value={indicatorId} onChange={(event) => setIndicatorId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950">
@@ -360,7 +374,8 @@ export default function ESG() {
               </div>
               <label className="mt-3 block text-sm font-semibold">Evidence reference <span className="font-normal text-slate-500">(optional)</span><input maxLength={240} value={evidence} onChange={(event) => setEvidence(event.target.value)} placeholder="For example: activity ID, dated register, or report title" className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950" /></label>
               <p className="mt-3 text-xs leading-5 text-slate-500">Use aggregate figures. Do not enter personal data, sensitive details, or confidential complaint information.</p>
-              <button className="mt-4 inline-flex items-center gap-2 rounded-xl bg-green-800 px-4 py-3 text-sm font-bold text-white hover:bg-green-700"><Plus size={16} /> Save draft record</button>
+              <button className="mt-4 inline-flex items-center gap-2 rounded-xl bg-green-800 px-4 py-3 text-sm font-bold text-white hover:bg-green-700"><Plus size={16} /> {saving ? 'Saving…' : 'Save draft record'}</button>
+              </fieldset>
               {message && <p role="status" className="mt-3 rounded-lg bg-green-50 p-3 text-xs leading-5 text-green-900 dark:bg-green-950/40 dark:text-green-100">{message}</p>}
             </form> : <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-sm leading-6 text-slate-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">Sign in with an organizer account above to add ESG records.</div>}
 
@@ -371,7 +386,9 @@ export default function ESG() {
               </div>
               {records.length === 0 ? <p className="mt-3 rounded-xl border border-dashed border-slate-300 p-4 text-sm leading-6 text-slate-500 dark:border-gray-700">{apiBaseUrl && apiUser?.role !== 'organizer' ? 'Sign in with an organizer account to view shared records.' : 'No ESG records yet. Add a measured figure and its source will appear here.'}</p> : <ul className="mt-4 space-y-3">
                 {records.map((record) => <li key={record.id} className="rounded-xl bg-slate-50 p-4 dark:bg-gray-800">
-                  <div className="flex items-start justify-between gap-3"><div><span className="text-xs font-bold uppercase tracking-wider text-green-700 dark:text-lime-300">{record.pillar} · {record.period}</span><p className="mt-1 font-bold">{record.indicator}</p><p className="mt-1 text-sm text-slate-600 dark:text-gray-300">{record.value} {record.unit}</p></div><button type="button" onClick={() => removeRecord(record.id)} className="text-xs font-semibold text-red-700 hover:underline dark:text-red-300" aria-label={'Remove ' + record.indicator}>Remove</button></div>
+                  <div className="flex items-start justify-between gap-3"><div><span className="text-xs font-bold uppercase tracking-wider text-green-700 dark:text-lime-300">{record.pillar} · {record.period}</span><p className="mt-1 font-bold">{record.indicator}</p><p className="mt-1 text-sm text-slate-600 dark:text-gray-300">{record.value} {record.unit}</p></div><button type="button" disabled={authBusy || saving} onClick={() => {
+                    if (window.confirm('Remove this draft for ' + record.period + '?')) void removeRecord(record.id);
+                  }} className="text-xs font-semibold text-red-700 hover:underline dark:text-red-300" aria-label={'Remove ' + record.indicator}>Remove</button></div>
                   <p className="mt-2 text-xs text-slate-500">{record.evidence ? 'Source: ' + record.evidence : 'No source reference added'} · Draft, not verified</p>
                 </li>)}
               </ul>}
@@ -382,7 +399,7 @@ export default function ESG() {
         <aside className="mt-8 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
           <strong>Reporting note:</strong> {apiBaseUrl ? 'Organizer records are stored in the API database for the signed-in account, but remain unverified draft data. ' : 'Draft records are stored only in this browser and are not sent to Go Green Mates. '}The CSV export is a working record, not an audited ESG report. Verify each figure against its source before sharing it.
         </aside>
-      </main>
+      </div>
     </div>
   );
 }
