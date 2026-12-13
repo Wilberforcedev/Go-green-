@@ -6,6 +6,7 @@ import { Carousel } from 'react-responsive-carousel';
 import 'react-responsive-carousel/lib/styles/carousel.min.css';
 
 export default function Home() {
+  const [paused, setPaused] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [currentSlide, setCurrentSlide] = useState(0);
   const [currentTestimonial, setCurrentTestimonial] = useState(0);
 
@@ -71,11 +72,12 @@ export default function Home() {
 
   // Auto slide for hero
   useEffect(() => {
+    if (paused) return;
     const timer = setInterval(() => {
       setCurrentSlide((prev) => (prev + 1) % heroSlides.length);
     }, 5000);
     return () => clearInterval(timer);
-  }, [heroSlides.length]);
+  }, [heroSlides.length, paused]);
 
   const nextSlide = () => setCurrentSlide((prev) => (prev + 1) % heroSlides.length);
   const prevSlide = () => setCurrentSlide((prev) => (prev - 1 + heroSlides.length) % heroSlides.length);
@@ -85,76 +87,63 @@ export default function Home() {
   return (
     <div className="bg-white dark:bg-gray-900">
       {/* HERO SECTION */}
-      <section className="relative h-screen">
+      <section className="relative min-h-[32rem] h-[calc(100svh-5rem)] bg-green-950">
         <div className="absolute inset-0">
           {heroSlides.map((slide, index) => (
             <div
               key={index}
-              className={`absolute inset-0 transition-opacity duration-1000 ${
+              className={`absolute inset-0 transition-opacity duration-1000 motion-reduce:transition-none ${
                 index === currentSlide ? 'opacity-100' : 'opacity-0'
               }`}
             >
-              <img src={slide.image} alt={slide.alt} className="w-full h-full object-cover" />
-              <div className="absolute inset-0 bg-black/40" />
+              <img aria-hidden={index !== currentSlide} src={slide.image} alt={slide.alt} className="w-full h-full object-cover" />
+              <div className="absolute inset-0 bg-black/55" />
             </div>
           ))}
         </div>
 
-        <div className="relative h-full flex items-center justify-center text-center px-4">
+        <div className="relative h-full flex items-center justify-center text-center px-5 sm:px-16">
           <div className="max-w-4xl">
-            <h1 className="text-5xl md:text-7xl font-bold text-white mb-6">
+            <h1 className="text-4xl sm:text-5xl md:text-7xl font-bold text-white mb-6">
               Together for a Greener Tomorrow
             </h1>
             <p className="text-xl md:text-2xl text-white/90 mb-10">
-              Engage • Empower • Earn
+              Join a local clean-up, plant native trees or learn how to track your community’s progress.
             </p>
 
-            {/* App Download Buttons */}
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-              {/* Android Button */}
-              <a
-                href="#"
-                className="flex items-center gap-3 bg-white text-gray-900 hover:bg-gray-100 px-6 py-3 rounded-xl transition-all shadow-lg hover:shadow-xl"
-              >
-                <img
-                  src="https://upload.wikimedia.org/wikipedia/commons/7/78/Google_Play_Store_badge_EN.svg"
-                  alt="Get it on Google Play"
-                  className="h-10"
-                />
+            <div className="flex flex-wrap justify-center gap-3">
+              <a href="#/impact" className="rounded-xl bg-lime-300 px-6 py-3 font-bold text-green-950 hover:bg-lime-200">
+                Find an activity
               </a>
-
-              {/* iOS  */}
-              <a
-                href="#"
-                className="flex items-center gap-3 bg-white text-gray-900 hover:bg-gray-100 px-6 py-3 rounded-xl transition-all shadow-lg hover:shadow-xl"
-              >
-                <img
-                  src="https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg"
-                  alt="Download on the App Store"
-                  className="h-10"
-                />
+              <a href="#/esg" className="rounded-xl bg-white px-6 py-3 font-bold text-green-950 hover:bg-green-50">
+                Explore ESG reporting
               </a>
             </div>
           </div>
         </div>
 
         <button
-          onClick={prevSlide}
-          className="absolute left-4 top-1/2 -translate-y-1/2 bg-white/20 hover:bg-white/30 text-white p-2 rounded-full backdrop-blur-sm transition-colors"
+          aria-label="Previous image" onClick={prevSlide}
+          className="absolute left-4 bottom-5 sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 bg-white/20 hover:bg-white/30 text-white p-2 rounded-full backdrop-blur-sm transition-colors"
         >
           <ChevronLeft className="w-6 h-6" />
         </button>
         <button
-          onClick={nextSlide}
-          className="absolute right-4 top-1/2 -translate-y-1/2 bg-white/20 hover:bg-white/30 text-white p-2 rounded-full backdrop-blur-sm transition-colors"
+          aria-label="Next image" onClick={nextSlide}
+          className="absolute right-4 bottom-5 sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 bg-white/20 hover:bg-white/30 text-white p-2 rounded-full backdrop-blur-sm transition-colors"
         >
           <ChevronRight className="w-6 h-6" />
         </button>
 
-        <div className="absolute bottom-8 left-1/2 -translate-x-1/2 flex space-x-2">
+        <div className="absolute bottom-5 left-1/2 -translate-x-1/2 flex h-10 items-center gap-2">
+          <button onClick={() => setPaused(!paused)} className="p-2 text-sm font-bold text-white">
+            {paused ? 'Play' : 'Pause'}
+          </button>
           {heroSlides.map((_, index) => (
             <button
               key={index}
+              aria-label={heroSlides[index].alt}
+              aria-pressed={index === currentSlide}
               onClick={() => setCurrentSlide(index)}
               className={`w-2 h-2 rounded-full transition-all ${
                 index === currentSlide ? 'bg-white w-8' : 'bg-white/50'
@@ -214,13 +203,13 @@ export default function Home() {
             </div>
 
             <button
-              onClick={prevTestimonial}
+              aria-label="Previous testimonial" onClick={prevTestimonial}
               className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-4 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 p-3 rounded-full shadow-lg transition-colors"
             >
               <ChevronLeft className="w-6 h-6 text-gray-700 dark:text-gray-300" />
             </button>
             <button
-              onClick={nextTestimonial}
+              aria-label="Next testimonial" onClick={nextTestimonial}
               className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-4 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 p-3 rounded-full shadow-lg transition-colors"
             >
               <ChevronRight className="w-6 h-6 text-gray-700 dark:text-gray-300" />
@@ -230,6 +219,8 @@ export default function Home() {
               {testimonials.map((_, index) => (
                 <button
                   key={index}
+                  aria-label={testimonials[index].name}
+                  aria-pressed={index === currentTestimonial}
                   onClick={() => setCurrentTestimonial(index)}
                   className={`w-2 h-2 rounded-full transition-all ${
                     index === currentTestimonial ? 'bg-green-600 w-8' : 'bg-gray-300 dark:bg-gray-600'
