@@ -161,6 +161,14 @@ export default function ESG() {
       return;
     }
 
+    if (indicatorId !== 'waste' && !Number.isInteger(numericValue)) {
+      setMessage('Use a whole number for this count.');
+      return;
+    }
+    if (!/^(?!0000)[0-9]{4}-(0[1-9]|1[0-2])$/.test(period)) {
+      setMessage('Enter a reporting month in YYYY-MM format.');
+      return;
+    }
     const evidenceReference = evidence.trim();
     if (apiBaseUrl && apiUser?.role === 'organizer') {
       setMessage('');
@@ -397,7 +405,7 @@ export default function ESG() {
                     <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600 dark:bg-gray-800 dark:text-gray-300">{count ? count + ' draft record' + (count === 1 ? '' : 's') : 'No matching drafts'}</span>
                   </div>
                   <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-gray-400">{indicator.guidance}</p>
-                  <p className="mt-2 text-xs text-slate-500">{count ? <strong className="text-lg text-green-800 dark:text-lime-300">Draft sum · {total.toLocaleString('en-GB', { maximumFractionDigits: 6 })} {indicator.unit}</strong> : indicator.unit}</p>
+                  <p className="mt-2 text-xs text-slate-500">{count ? <strong className="text-lg text-green-800 dark:text-lime-300">Draft sum · {total.toLocaleString('en-GB', { maximumSignificantDigits: 15 })} {indicator.unit}</strong> : indicator.unit}</p>
                 </article>;
               })}
             </div>
@@ -414,7 +422,7 @@ export default function ESG() {
               </label>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 <label className="text-sm font-semibold">Reporting period<input required type="month" value={period} onChange={(event) => setPeriod(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950" /></label>
-                <label className="text-sm font-semibold">Value ({selectedIndicator.unit})<input required type="number" min="0" max="1000000000" step="any" value={value} onChange={(event) => setValue(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950" /></label>
+                <label className="text-sm font-semibold">Value ({selectedIndicator.unit})<input required type="number" min="0" max="1000000000" step={indicatorId === 'waste' ? 'any' : 1} value={value} onChange={(event) => setValue(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950" /></label>
               </div>
               <label className="mt-3 block text-sm font-semibold">Evidence reference <span className="font-normal text-slate-500">(optional)</span><input maxLength={240} value={evidence} onChange={(event) => setEvidence(event.target.value)} placeholder="For example: activity ID, dated register, or report title" className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950" /></label>
               <p className="mt-3 text-xs leading-5 text-slate-500">Use aggregate figures. Do not enter personal data, sensitive details, or confidential complaint information.</p>
