@@ -23,6 +23,10 @@ The **ESG & Impact** page provides a starter indicator library for environmental
 
 Use **Review draft figures** to select a month, pillar or entries missing a source. The log and CSV include only matching drafts. Each indicator sums its own entries, including any repeated observations. Participation sums may count a person more than once. The cards at the top cover all drafts. Adding a source reference does not verify a figure. Enter whole counts or decimal kilograms for waste.
 
+Select a month to see each indicator’s previous calendar month total and the change in its own units. Both months use the same source filter. A recorded zero counts as data. Missing observations have no change figure. CSV exports contain the selected draft rows only.
+
+Choose **Edit** in the log to correct a draft. Saving preserves its ID and creation time. Cancelling restores the unfinished entry in the form. With the API configured, updates use `PUT /api/esg/records/{record_id}` with the draft fields and the revision from the latest read. If another device has changed the draft, the API returns 409 and the editor retains your input. Copy your corrections before reloading. Browser-only drafts have no cross-device conflict detection.
+
 When `VITE_API_BASE_URL` is configured, an organizer can sign in with an existing organizer account and save drafts to the API database. Records are scoped to that account and remain unverified drafts. Without the API setting, drafts are saved only in the current browser. Existing browser drafts are not uploaded automatically when API mode is enabled. No results are prefilled, and the indicator library does not claim compliance with a reporting standard. Do not enter participant names, sensitive personal information, or confidential complaint details. Verify each figure against its source before sharing it.
 
 ## Run locally
