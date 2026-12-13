@@ -17,6 +17,12 @@ type Page = 'home' | 'about' | 'team' | 'services' | 'campaigns' | 'blog' | 'con
 
 const pages: Page[] = ['home', 'about', 'team', 'services', 'campaigns', 'blog', 'contact', 'impact', 'esg'];
 
+const pageTitles: Record<Page, string> = {
+  home: 'Home', about: 'About', team: 'Team', services: 'Services',
+  campaigns: 'Campaigns & Partners', blog: 'Blog', contact: 'Contact',
+  impact: 'Impact Hub', esg: 'ESG activity summary',
+};
+
 function pageFromLocation(): Page {
   const requested = window.location.hash.replace(/^#\/?/, '') || 'home';
   return pages.includes(requested as Page) ? requested as Page : 'home';
@@ -46,6 +52,7 @@ function App() {
   };
 
   useEffect(() => {
+    document.title = pageTitles[currentPage] + ' | Go Green Mates';
     window.scrollTo(0, 0);
   }, [currentPage]);
 
