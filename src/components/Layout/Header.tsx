@@ -46,6 +46,7 @@ export default function Header({ currentPage, onNavigate }: HeaderProps) {
               <button
                 key={item.value}
                 onClick={() => handleNavClick(item.value)}
+                aria-current={currentPage === item.value ? 'page' : undefined}
                 className={`text-sm font-medium transition-colors ${
                   currentPage === item.value
                     ? 'text-green-600 dark:text-green-400'
@@ -84,6 +85,8 @@ export default function Header({ currentPage, onNavigate }: HeaderProps) {
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               className="p-2 text-gray-700 dark:text-gray-300"
               aria-label="Toggle menu"
+              aria-expanded={mobileMenuOpen}
+              aria-controls="mobile-navigation"
             >
               {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
             </button>
@@ -91,12 +94,13 @@ export default function Header({ currentPage, onNavigate }: HeaderProps) {
         </div>
 
         {mobileMenuOpen && (
-          <div className="lg:hidden mt-4 pb-4 border-t dark:border-gray-700">
+          <div id="mobile-navigation" className="lg:hidden mt-4 pb-4 border-t dark:border-gray-700">
             <div className="flex flex-col space-y-3 mt-4">
               {navItems.map((item) => (
                 <button
                   key={item.value}
                   onClick={() => handleNavClick(item.value)}
+                  aria-current={currentPage === item.value ? 'page' : undefined}
                   className={`text-left px-4 py-2 rounded transition-colors ${
                     currentPage === item.value
                       ? 'bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-400'
