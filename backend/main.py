@@ -119,6 +119,8 @@ class ImpactSummaryRequest(BaseModel):
 class ESGRecordCreate(BaseModel):
     indicator_id: ESGIndicator
     period: str = Field(min_length=7, max_length=7)
+    value: Decimal = Field(ge=0, le=1_000_000_000)
+    evidence: str = Field(default="", max_length=240)
 
     @field_validator("period")
     @classmethod
@@ -132,8 +134,6 @@ class ESGRecordCreate(BaseModel):
         ):
             raise ValueError("period must use YYYY-MM format")
         return value
-    value: Decimal = Field(ge=0, le=1_000_000_000)
-    evidence: str = Field(default="", max_length=240)
 
     @field_validator("evidence")
     @classmethod
