@@ -21,6 +21,8 @@ Site pages use shareable hash routes (for example, `/#/esg`). You can refresh or
 
 The **ESG & Impact** page provides a starter indicator library for environmental, social, and governance reporting. Organizers can add aggregate figures with a reporting period and an optional source reference, then export the log as CSV.
 
+Use **Review draft figures** to select a month, pillar or entries missing a source. The log and CSV include only matching drafts. Each indicator sums its own entries, including any repeated observations. Participation sums may count a person more than once. The cards at the top cover all drafts. Adding a source reference does not verify a figure. Enter whole counts or decimal kilograms for waste.
+
 When `VITE_API_BASE_URL` is configured, an organizer can sign in with an existing organizer account and save drafts to the API database. Records are scoped to that account and remain unverified drafts. Without the API setting, drafts are saved only in the current browser. Existing browser drafts are not uploaded automatically when API mode is enabled. No results are prefilled, and the indicator library does not claim compliance with a reporting standard. Do not enter participant names, sensitive personal information, or confidential complaint details. Verify each figure against its source before sharing it.
 
 ## Run locally
