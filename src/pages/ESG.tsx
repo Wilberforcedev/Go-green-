@@ -245,10 +245,16 @@ export default function ESG() {
   };
 
   const signOut = async () => {
-    await fetch(apiBaseUrl + '/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => undefined);
+    let resultMessage = '';
+    try {
+      const response = await fetch(apiBaseUrl + '/api/auth/logout', { method: 'POST', credentials: 'include' });
+      if (!response.ok) resultMessage = 'Sign-out could not be confirmed by the API.';
+    } catch {
+      resultMessage = 'The API is unavailable, so sign-out could not be confirmed.';
+    }
     setApiUser(null);
     setRecords([]);
-    setAuthError('');
+    setAuthError(resultMessage);
     setMessage('');
   };
 
