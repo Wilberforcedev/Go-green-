@@ -17,6 +17,8 @@ The activity catalog, point values, and reward examples are sample content. The 
 
 ## ESG reporting
 
+Site pages use shareable hash routes (for example, `/#/esg`). You can refresh or bookmark an open page, and browser back/forward follows in-app navigation.
+
 The **ESG & Impact** page provides a starter indicator library for environmental, social, and governance reporting. Organizers can add aggregate figures with a reporting period and an optional source reference, keep the draft in the current browser, and export the log as CSV.
 
 The page intentionally starts with no reported results. Draft entries are not sent to the API, independently verified, or audited. Treat exports as working records only; verify figures against their source before sharing them. Do not enter participant names, sensitive personal information, or confidential complaint details. The indicator library is a practical starting point and does not claim compliance with a reporting standard.
