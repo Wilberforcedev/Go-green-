@@ -15,6 +15,12 @@ The Impact Hub is an interactive front-end prototype for four core journeys:
 
 The activity catalog, point values, and reward examples are sample content. The React Impact Hub still saves its demo sign-ups, confirmations, and points in the current browser; its screens are not yet connected to the account and event API below. The API uses SQLite to share accounts, events, registrations, check-ins, and a limited history of registration changes between clients using that API. The reward cards are concepts, not live offers. Before real use, add account recovery, email verification, rate limiting, a broader security audit trail, production database backups, and verification of activity and impact data with local partners.
 
+## ESG reporting
+
+The **ESG & Impact** page provides a starter indicator library for environmental, social, and governance reporting. Organizers can add aggregate figures with a reporting period and an optional source reference, keep the draft in the current browser, and export the log as CSV.
+
+The page intentionally starts with no reported results. Draft entries are not sent to the API, independently verified, or audited. Treat exports as working records only; verify figures against their source before sharing them. Do not enter participant names, sensitive personal information, or confidential complaint details. The indicator library is a practical starting point and does not claim compliance with a reporting standard.
+
 ## Run locally
 
 Requirements: Node.js 18+ and npm.
