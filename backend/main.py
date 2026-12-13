@@ -42,6 +42,30 @@ class ActivityCategory(str, Enum):
     learning = "Learning"
     clean_energy = "Clean energy"
 
+class ESGIndicator(str, Enum):
+    seedlings = "seedlings"
+    waste = "waste"
+    energy = "energy"
+    participants = "participants"
+    learning = "learning"
+    accessibility = "accessibility"
+    checkins = "checkins"
+    safety = "safety"
+    complaints = "complaints"
+
+
+ESG_INDICATORS = {
+    ESGIndicator.seedlings: ("Environment", "Native seedlings planted", "seedlings"),
+    ESGIndicator.waste: ("Environment", "Waste collected and sorted", "kg"),
+    ESGIndicator.energy: ("Environment", "Clean-energy learning sessions", "sessions"),
+    ESGIndicator.participants: ("Social", "Community participation", "people"),
+    ESGIndicator.learning: ("Social", "People completing a learning session", "people"),
+    ESGIndicator.accessibility: ("Social", "Activities with access support", "activities"),
+    ESGIndicator.checkins: ("Governance", "Activities with organizer-confirmed attendance", "activities"),
+    ESGIndicator.safety: ("Governance", "Activities with a safety briefing recorded", "activities"),
+    ESGIndicator.complaints: ("Governance", "Feedback cases closed within the stated target", "cases"),
+}
+
 
 ACTIVITY_UNITS = {
     ActivityKind.tree_seedlings: "seedlings",
@@ -91,6 +115,17 @@ class ActivityAction(BaseModel):
 
 class ImpactSummaryRequest(BaseModel):
     actions: list[ActivityAction] = Field(min_length=1, max_length=5_000)
+
+class ESGRecordCreate(BaseModel):
+    indicator_id: ESGIndicator
+    period: str = Field(pattern=r"^\\d{4}-(0[1-9]|1[0-2])$")
+    value: Decimal = Field(ge=0, le=1_000_000_000)
+    evidence: str = Field(default="", max_length=240)
+
+    @field_validator("evidence")
+    @classmethod
+    def trim_evidence(cls, value: str) -> str:
+        return value.strip()
 
 
 class ActivityCreate(BaseModel):
@@ -220,6 +255,21 @@ def _public_user(user: sqlite3.Row | dict) -> dict[str, str]:
         "role": user["role"],
     }
 
+def _public_esg_record(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "indicator_id": row["indicator_id"],
+        "pillar": row["pillar"],
+        "indicator": row["indicator"],
+        "period": row["period"],
+        "value": float(Decimal(row["value"])),
+        "unit": row["unit"],
+        "evidence": row["evidence"],
+        "status": row["status"],
+        "created_at": row["created_at"],
+    }
+
+
 
 def create_app(
     database_path: str | Path | None = None,
@@ -240,8 +290,8 @@ def create_app(
 
     app = FastAPI(
         title="Go Green Mates API",
-        version="0.2.0",
-        description="SQLite-backed accounts, event registration, organizer check-in, and impact summaries.",
+        version="0.3.0",
+        description="Accounts, activities, organizer check-in, ESG draft records, and impact summaries.",
     )
     allowed_origins = [
         origin.strip()
@@ -550,6 +600,71 @@ def create_app(
                 (activity_id, participant_id, user["id"], checked_in_at),
             )
         return {"activity_id": activity_id, "participant_id": participant_id, "status": "attended"}
+
+    @app.get("/api/esg/records")
+    def list_esg_records(user: dict[str, str] = Depends(organizer_user)) -> dict[str, list[dict]]:
+        with _database(db_path) as connection:
+            rows = connection.execute(
+                """
+                SELECT id, indicator_id, pillar, indicator, period, value, unit, evidence, status, created_at
+                FROM esg_records
+                WHERE created_by = ?
+                ORDER BY period DESC, created_at DESC
+                """,
+                (user["id"],),
+            ).fetchall()
+        return {"records": [_public_esg_record(row) for row in rows]}
+
+    @app.post("/api/esg/records", status_code=status.HTTP_201_CREATED)
+    def create_esg_record(
+        payload: ESGRecordCreate,
+        user: dict[str, str] = Depends(organizer_user),
+    ) -> dict[str, dict]:
+        pillar, indicator, unit = ESG_INDICATORS[payload.indicator_id]
+        record_id = str(uuid4())
+        created_at = datetime.now(timezone.utc).isoformat()
+        with _database(db_path) as connection:
+            connection.execute(
+                """
+                INSERT INTO esg_records
+                    (id, created_by, indicator_id, pillar, indicator, period, value, unit, evidence, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)
+                """,
+                (
+                    record_id,
+                    user["id"],
+                    payload.indicator_id.value,
+                    pillar,
+                    indicator,
+                    payload.period,
+                    format(payload.value, "f"),
+                    unit,
+                    payload.evidence,
+                    created_at,
+                ),
+            )
+            row = connection.execute(
+                """
+                SELECT id, indicator_id, pillar, indicator, period, value, unit, evidence, status, created_at
+                FROM esg_records WHERE id = ? AND created_by = ?
+                """,
+                (record_id, user["id"]),
+            ).fetchone()
+        return {"record": _public_esg_record(row)}
+
+    @app.delete("/api/esg/records/{record_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_esg_record(
+        record_id: str,
+        user: dict[str, str] = Depends(organizer_user),
+    ) -> Response:
+        with _database(db_path) as connection:
+            result = connection.execute(
+                "DELETE FROM esg_records WHERE id = ? AND created_by = ? AND status = 'draft'",
+                (record_id, user["id"]),
+            )
+            if result.rowcount == 0:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Draft ESG record not found")
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @app.post("/api/impact/summary")
     def summarize_impact(payload: ImpactSummaryRequest) -> dict:
