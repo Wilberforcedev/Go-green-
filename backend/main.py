@@ -150,6 +150,23 @@ class ESGRecordCreate(BaseModel):
         return value.strip()
 
 
+class AttendanceMonth(BaseModel):
+    period: str = Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+    organizer_id: str = Field(min_length=1, max_length=64)
+
+    @field_validator("period")
+    @classmethod
+    def valid_year(cls, period: str) -> str:
+        if not 2 <= int(period[:4]) <= 9998:
+            raise ValueError("Unsupported reporting year")
+        return period
+
+
+class AttendanceImport(AttendanceMonth):
+    indicator_id: ESGIndicator
+    expected_count: int = Field(gt=0, le=1_000_000_000)
+
+
 class ESGRecordUpdate(ESGRecordCreate):
     revision: str = Field(pattern="^[0-9a-f]{64}$")
 
@@ -663,37 +680,91 @@ def create_app(
         payload: ESGRecordCreate,
         user: dict[str, str] = Depends(organizer_user),
     ) -> dict[str, dict]:
+        with _database(db_path) as connection:
+            return insert_esg_record(connection, payload, user)
+
+    def insert_esg_record(connection: sqlite3.Connection, payload: ESGRecordCreate, user: dict) -> dict:
         pillar, indicator, unit = ESG_INDICATORS[payload.indicator_id]
         record_id = str(uuid4())
         created_at = datetime.now(timezone.utc).isoformat()
-        with _database(db_path) as connection:
-            connection.execute(
-                """
-                INSERT INTO esg_records
-                    (id, created_by, indicator_id, pillar, indicator, period, value, unit, evidence, status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)
-                """,
-                (
-                    record_id,
-                    user["id"],
-                    payload.indicator_id.value,
-                    pillar,
-                    indicator,
-                    payload.period,
-                    str(payload.value),
-                    unit,
-                    payload.evidence,
-                    created_at,
-                ),
-            )
-            row = connection.execute(
-                """
-                SELECT id, indicator_id, pillar, indicator, period, value, unit, evidence, status, created_at
-                FROM esg_records WHERE id = ? AND created_by = ?
-                """,
-                (record_id, user["id"]),
-            ).fetchone()
+        connection.execute(
+            """
+            INSERT INTO esg_records
+                (id, created_by, indicator_id, pillar, indicator, period, value, unit, evidence, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)
+            """,
+            (
+                record_id,
+                user["id"],
+                payload.indicator_id.value,
+                pillar,
+                indicator,
+                payload.period,
+                str(payload.value),
+                unit,
+                payload.evidence,
+                created_at,
+            ),
+        )
+        row = connection.execute(
+            """
+            SELECT id, indicator_id, pillar, indicator, period, value, unit, evidence, status, created_at
+            FROM esg_records WHERE id = ? AND created_by = ?
+            """,
+            (record_id, user["id"]),
+        ).fetchone()
         return {"record": _public_esg_record(row)}
+
+    def attendance_summary(connection: sqlite3.Connection, payload: AttendanceMonth, user: dict) -> dict:
+        if payload.organizer_id != user["id"]:
+            raise HTTPException(status_code=409, detail="Account changed. Reload before importing.")
+        year, month = map(int, payload.period.split("-"))
+        east_africa = timezone(timedelta(hours=3))
+        start = datetime(year, month, 1, tzinfo=east_africa)
+        end = datetime(year + month // 12, month % 12 + 1, 1, tzinfo=east_africa)
+        counts = connection.execute(
+            """
+            SELECT COUNT(DISTINCT r.participant_id) AS participants,
+                   COUNT(DISTINCT a.id) AS checkins, COUNT(*) AS visits
+            FROM activities a JOIN registrations r ON r.activity_id = a.id
+            WHERE a.created_by = ? AND a.starts_at >= ? AND a.starts_at < ?
+              AND r.status = 'attended' AND r.checked_in_at IS NOT NULL
+            """,
+            (user["id"], start.astimezone(timezone.utc).isoformat(), end.astimezone(timezone.utc).isoformat()),
+        ).fetchone()
+        existing = connection.execute(
+            """
+            SELECT DISTINCT indicator_id FROM esg_records
+            WHERE created_by = ? AND period = ? AND indicator_id IN ('participants', 'checkins')
+            """,
+            (user["id"], payload.period),
+        ).fetchall()
+        return {**dict(counts), "existing": [row["indicator_id"] for row in existing]}
+
+    @app.post("/api/esg/attendance/preview")
+    def preview_attendance(payload: AttendanceMonth, user: dict = Depends(organizer_user)) -> dict:
+        with _database(db_path) as connection:
+            return attendance_summary(connection, payload, user)
+
+    @app.post("/api/esg/attendance/import", status_code=201)
+    def import_attendance(payload: AttendanceImport, user: dict = Depends(organizer_user)) -> dict:
+        key = payload.indicator_id.value
+        if key not in ("participants", "checkins"):
+            raise HTTPException(status_code=422, detail="Choose an attendance indicator.")
+        with _database(db_path) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            summary = attendance_summary(connection, payload, user)
+            if key in summary["existing"]:
+                raise HTTPException(status_code=409, detail="This month already has a draft for that indicator. Reload to review it.")
+            if summary[key] != payload.expected_count:
+                raise HTTPException(status_code=409, detail="Attendance has changed. Preview this month again.")
+            measure = "Distinct participant accounts" if key == "participants" else "Activities with check-ins"
+            snapshot = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            draft = ESGRecordCreate(
+                indicator_id=payload.indicator_id, period=payload.period, value=summary[key],
+                evidence=f"Impact Hub | {measure} | {payload.period} activity starts (EAT) | Snapshot {snapshot}",
+            )
+            return insert_esg_record(connection, draft, user)
 
     @app.put("/api/esg/records/{record_id}")
     def update_esg_record(
