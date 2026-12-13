@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Menu, X, Moon, Sun, Leaf } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 
@@ -9,6 +9,11 @@ interface HeaderProps {
 
 export default function Header({ currentPage, onNavigate }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [currentPage]);
+
   const { isDark, toggleTheme } = useTheme();
 
   const navItems = [
@@ -29,7 +34,12 @@ export default function Header({ currentPage, onNavigate }: HeaderProps) {
   };
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 bg-white dark:bg-gray-900 shadow-md">
+    <header onKeyDown={event => {
+      if (mobileMenuOpen && event.key === 'Escape') {
+        setMobileMenuOpen(false);
+        toggle.current?.focus();
+      }
+    }} className="max-h-[100dvh] overflow-y-auto fixed top-0 left-0 right-0 z-50 bg-white dark:bg-gray-900 shadow-md">
       <nav className="container mx-auto px-4 py-4">
         <div className="flex items-center justify-between">
           <button
@@ -41,7 +51,7 @@ export default function Header({ currentPage, onNavigate }: HeaderProps) {
           </button>
           
 
-          <div className="hidden lg:flex items-center space-x-6">
+          <div className="hidden xl:flex items-center space-x-6">
             {navItems.map((item) => (
               <button
                 key={item.value}
@@ -69,7 +79,7 @@ export default function Header({ currentPage, onNavigate }: HeaderProps) {
             </button>
           </div>
 
-          <div className="flex items-center space-x-4 lg:hidden">
+          <div className="flex items-center space-x-4 xl:hidden">
             <button
               onClick={toggleTheme}
               className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
@@ -84,7 +94,8 @@ export default function Header({ currentPage, onNavigate }: HeaderProps) {
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               className="p-2 text-gray-700 dark:text-gray-300"
-              aria-label="Toggle menu"
+              ref={toggle}
+              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
               aria-expanded={mobileMenuOpen}
               aria-controls="mobile-navigation"
             >
@@ -94,7 +105,7 @@ export default function Header({ currentPage, onNavigate }: HeaderProps) {
         </div>
 
         {mobileMenuOpen && (
-          <div id="mobile-navigation" className="lg:hidden mt-4 pb-4 border-t dark:border-gray-700">
+          <div id="mobile-navigation" className="xl:hidden mt-4 pb-4 border-t dark:border-gray-700">
             <div className="flex flex-col space-y-3 mt-4">
               {navItems.map((item) => (
                 <button
