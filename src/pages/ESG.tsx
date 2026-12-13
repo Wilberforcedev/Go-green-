@@ -81,7 +81,11 @@ function loadRecords(): EvidenceRecord[] {
 }
 
 function csvCell(value: string | number): string {
-  return '"' + String(value).replace(/"/g, '""') + '"';
+  const text = String(value);
+  const formulaSafe = typeof value === 'string' && ['=', '+', '-', '@', '\t', '\r'].some((prefix) => text.startsWith(prefix))
+    ? "'" + text
+    : text;
+  return '"' + formulaSafe.replace(/"/g, '""') + '"';
 }
 
 export default function ESG() {
@@ -140,8 +144,8 @@ export default function ESG() {
   const addRecord = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const numericValue = Number(value);
-    if (!Number.isFinite(numericValue) || numericValue < 0) {
-      setMessage('Enter a valid zero or positive value.');
+    if (!Number.isFinite(numericValue) || numericValue < 0 || numericValue > 1_000_000_000) {
+      setMessage('Enter a value between zero and 1,000,000,000.');
       return;
     }
 
@@ -346,7 +350,7 @@ export default function ESG() {
               </label>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 <label className="text-sm font-semibold">Reporting period<input required type="month" value={period} onChange={(event) => setPeriod(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950" /></label>
-                <label className="text-sm font-semibold">Value ({selectedIndicator.unit})<input required type="number" min="0" step="any" value={value} onChange={(event) => setValue(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950" /></label>
+                <label className="text-sm font-semibold">Value ({selectedIndicator.unit})<input required type="number" min="0" max="1000000000" step="any" value={value} onChange={(event) => setValue(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950" /></label>
               </div>
               <label className="mt-3 block text-sm font-semibold">Evidence reference <span className="font-normal text-slate-500">(optional)</span><input maxLength={240} value={evidence} onChange={(event) => setEvidence(event.target.value)} placeholder="For example: activity ID, dated register, or report title" className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950" /></label>
               <p className="mt-3 text-xs leading-5 text-slate-500">Use aggregate figures. Do not enter personal data, sensitive details, or confidential complaint information.</p>
