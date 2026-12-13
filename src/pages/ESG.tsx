@@ -18,7 +18,7 @@ type EvidenceRecord = {
   revision?: string;
 };
 
-type ESGUser = { display_name: string; email: string; role: 'participant' | 'organizer' };
+type ESGUser = { id: string; display_name: string; email: string; role: 'participant' | 'organizer' };
 type ESGApiRecord = {
   revision: string;
   id: string; indicator_id: string; pillar: Pillar; indicator: string;
@@ -106,6 +106,12 @@ export default function ESG() {
   const [records, setRecords] = useState<EvidenceRecord[]>(() => apiBaseUrl ? [] : loadRecords());
   const [editing, setEditing] = useState<EvidenceRecord | null>(null);
   const [previousForm, setPreviousForm] = useState({ indicatorId: '', period: '', value: '', evidence: '' });
+  const [attendanceMonth, setAttendanceMonth] = useState(() =>
+    new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 7));
+  const [attendance, setAttendance] = useState<{
+    participants: number; checkins: number; visits: number; existing: string[];
+  } | null>(null);
+  const [attendanceNote, setAttendanceNote] = useState('');
   const [reportMonth, setReportMonth] = useState('');
   const [missingOnly, setMissingOnly] = useState(false);
   const [selectedPillar, setSelectedPillar] = useState<Pillar | 'All'>('All');
@@ -185,6 +191,40 @@ export default function ESG() {
       setMessage('Draft saved in this browser. It has not been reviewed or verified.');
     } catch {
       setMessage('This browser could not save the draft. Export your records before leaving this page.');
+    }
+  };
+
+  const attendanceAction = async (key?: 'participants' | 'checkins') => {
+    if (!apiUser || !canReport || saving || editing || (key && !attendance)) return;
+    setSaving(true);
+    setAttendanceNote('');
+    try {
+      const response = await fetch(apiBaseUrl + '/api/esg/attendance/' + (key ? 'import' : 'preview'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          organizer_id: apiUser.id, period: attendanceMonth,
+          indicator_id: key, expected_count: key && attendance ? attendance[key] : undefined,
+        }),
+      });
+      if (!response.ok) throw new Error(await getApiError(response, 'Could not load attendance. Check the reporting month and try again.'));
+      const result = await response.json();
+      if (key) {
+        const draft = mapApiRecord(result.record);
+        setRecords(current => [draft, ...current]);
+        setReportMonth(attendanceMonth);
+        setSelectedPillar('All');
+        setMissingOnly(false);
+        setAttendanceNote(draft.indicator + ' saved as an unverified draft for ' + attendanceMonth + '.');
+      } else {
+        setAttendance(result);
+      }
+    } catch (error) {
+      setAttendance(null);
+      setAttendanceNote(error instanceof Error ? error.message : 'Attendance unavailable. Try again.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -270,6 +310,8 @@ export default function ESG() {
         ? records.map(item => item.id === record.id ? record : item)
         : [record, ...records]);
     }
+    setAttendance(null);
+    setAttendanceNote('');
     if (reportMonth) setReportMonth(period);
     if (selectedPillar !== 'All') setSelectedPillar(selectedIndicator.pillar);
     if (evidenceReference) setMissingOnly(false);
@@ -313,6 +355,8 @@ export default function ESG() {
         });
         if (!response.ok) throw new Error(await getApiError(response, 'Could not remove the ESG draft.'));
         setRecords((current) => current.filter((record) => record.id !== id));
+        setAttendance(null);
+        setAttendanceNote('');
         setMessage('Draft removed from the shared organizer account.');
       } catch (error) {
         setMessage(error instanceof Error ? error.message : 'Could not remove the ESG draft.');
@@ -379,6 +423,8 @@ export default function ESG() {
     setSelectedPillar('All');
     setEditing(null);
     setPreviousForm({ indicatorId: '', period: '', value: '', evidence: '' });
+    setAttendance(null);
+    setAttendanceNote('');
     setApiUser(null);
     setRecords([]);
     setAuthBusy(false);
@@ -469,6 +515,60 @@ export default function ESG() {
             onClick={retryLoad} className="mt-3 text-sm font-bold underline">Reload drafts</button>}
           {!apiUser && !authLoading && <p className="mt-3 text-xs text-slate-500">Need an organizer account? Create one in the <a href="#/impact" className="font-bold text-green-800 underline dark:text-lime-300">Impact Hub</a> using the private organizer invite code.</p>}
         </section>}
+
+        {apiUser?.role === 'organizer' && canReport && (
+          <section className="mb-8 rounded-2xl border border-green-200 bg-white p-5 dark:border-green-900 dark:bg-gray-900">
+            <h2 className="text-xl font-black">Attendance from Impact Hub</h2>
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600 dark:text-gray-300">
+              Review confirmed check-ins for your activities by start month in East Africa Time (UTC+3).
+              Demo activities and registrations without check-in are excluded.
+            </p>
+            <fieldset disabled={saving || !!editing} className="mt-4 min-w-0 disabled:opacity-60">
+              <form className="flex flex-wrap items-end gap-3" onSubmit={event => {
+                event.preventDefault();
+                void attendanceAction();
+              }}>
+                <label className="text-sm font-semibold">Activity month
+                  <input required type="month" min="0002-01" max="9998-12" value={attendanceMonth}
+                    onChange={event => {
+                      setAttendanceMonth(event.target.value);
+                      setAttendance(null);
+                      setAttendanceNote('');
+                    }}
+                    className="mt-1 block rounded-lg border bg-transparent px-3 py-2 dark:border-gray-700" />
+                </label>
+                <button className="rounded-lg bg-green-800 px-4 py-2.5 text-sm font-bold text-white">
+                  {attendance ? 'Refresh counts' : 'Preview attendance'}
+                </button>
+              </form>
+              {attendance && (attendance.visits === 0 ?
+                <p className="mt-4 text-sm" role="status">No confirmed visits for this month. No figures were added.</p> :
+                <div className="mt-5">
+                  <p role="status" className="text-sm">{attendance.visits} confirmed visits · Each participant account counts once across the month.</p>
+                  <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                    {(['participants', 'checkins'] as const).map(key => {
+                      const indicator = indicators.find(item => item.id === key);
+                      if (!indicator) return null;
+                      const exists = attendance.existing.includes(key) || records.some(record =>
+                        record.period === attendanceMonth && record.indicator === indicator.name);
+                      return <article key={key} className="rounded-xl bg-green-50 p-4 dark:bg-green-950">
+                        <h3 className="font-bold">{indicator.name}</h3>
+                        <p className="my-2 text-xl font-black">{formatAmount(attendance[key])} {indicator.unit}</p>
+                        {exists ? <p className="text-sm">Already recorded for {attendanceMonth}. Review the reporting log before making corrections.</p> :
+                          <button type="button" onClick={() => void attendanceAction(key)}
+                            className="rounded-lg bg-green-800 px-3 py-2 text-sm font-bold text-white">
+                            Save {indicator.unit} as draft
+                          </button>}
+                      </article>;
+                    })}
+                  </div>
+                  <p className="mt-3 text-xs leading-5">Saved figures are snapshots. Later check-ins require a fresh preview and a manual correction to the draft.</p>
+                </div>)}
+            </fieldset>
+            {editing && <p className="mt-3 text-sm">Finish editing the open draft before importing attendance.</p>}
+            {attendanceNote && <p className="mt-3 text-sm font-semibold" role="status">{attendanceNote}</p>}
+          </section>
+        )}
 
         <section aria-labelledby="pillars-heading">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
