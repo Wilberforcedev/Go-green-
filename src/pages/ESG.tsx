@@ -90,6 +90,8 @@ function csvCell(value: string | number): string {
 
 export default function ESG() {
   const [records, setRecords] = useState<EvidenceRecord[]>(() => apiBaseUrl ? [] : loadRecords());
+  const [reportMonth, setReportMonth] = useState('');
+  const [missingOnly, setMissingOnly] = useState(false);
   const [selectedPillar, setSelectedPillar] = useState<Pillar | 'All'>('All');
   const [indicatorId, setIndicatorId] = useState(indicators[0].id);
   const [period, setPeriod] = useState(new Date().toISOString().slice(0, 7));
@@ -131,6 +133,14 @@ export default function ESG() {
     () => selectedPillar === 'All' ? indicators : indicators.filter((item) => item.pillar === selectedPillar),
     [selectedPillar],
   );
+
+  const filtered = records.filter(record =>
+    (!reportMonth || record.period === reportMonth) &&
+    (selectedPillar === 'All' || record.pillar === selectedPillar) &&
+    (!missingOnly || !record.evidence.trim())
+  );
+  const withSource = filtered.filter(record => record.evidence.trim()).length;
+  const canReport = !apiBaseUrl || (apiUser?.role === 'organizer' && !authLoading && !authBusy);
 
   const saveRecords = (next: EvidenceRecord[]) => {
     setRecords(next);
@@ -185,6 +195,9 @@ export default function ESG() {
       };
       saveRecords([record, ...records]);
     }
+    if (reportMonth) setReportMonth(period);
+    if (selectedPillar !== 'All') setSelectedPillar(selectedIndicator.pillar);
+    if (evidenceReference) setMissingOnly(false);
     setValue('');
     setEvidence('');
   };
@@ -192,13 +205,13 @@ export default function ESG() {
   const exportCsv = () => {
     const rows = [
       ['Pillar', 'Indicator', 'Reporting period', 'Value', 'Unit', 'Evidence reference', 'Status'],
-      ...records.map((record) => [record.pillar, record.indicator, record.period, record.value, record.unit, record.evidence, 'Draft - not verified']),
+      ...filtered.map((record) => [record.pillar, record.indicator, record.period, record.value, record.unit, record.evidence, 'Draft - not verified']),
     ];
     const csv = rows.map((row) => row.map(csvCell).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'go-green-mates-esg-draft.csv';
+    link.download = 'go-green-mates-esg-draft-' + (reportMonth || 'all-months') + '.csv';
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   };
@@ -261,6 +274,9 @@ export default function ESG() {
     } catch {
       resultMessage = 'The API is unavailable, so sign-out could not be confirmed.';
     }
+    setReportMonth('');
+    setMissingOnly(false);
+    setSelectedPillar('All');
     setApiUser(null);
     setRecords([]);
     setAuthBusy(false);
@@ -286,9 +302,9 @@ export default function ESG() {
             </p>
           </div>
           <div className="mt-9 grid gap-3 sm:grid-cols-3">
-            <SummaryCard label={apiBaseUrl ? 'Shared draft records' : 'Browser draft records'} value={authLoading ? '…' : String(records.length)} />
-            <SummaryCard label="Pillars covered" value={String(new Set(records.map((record) => record.pillar)).size)} />
-            <SummaryCard label="Verified records" value="0" />
+            <SummaryCard label={apiBaseUrl ? 'Shared draft records' : 'Browser draft records'} value={canReport ? String(records.length) : '—'} />
+            <SummaryCard label="Pillars covered" value={canReport ? String(new Set(records.map((record) => record.pillar)).size) : '—'} />
+            <SummaryCard label="Drafts with a source" value={canReport ? String(records.filter(record => record.evidence.trim()).length) : '—'} />
           </div>
         </div>
       </section>
@@ -334,26 +350,54 @@ export default function ESG() {
           </div>
         </section>
 
-        <section className="mt-12 grid gap-8 lg:grid-cols-[1.1fr_.9fr]">
-          <div>
-            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-              <div><p className="text-sm font-bold uppercase tracking-[.16em] text-green-700 dark:text-lime-300">Measure and document</p><h2 className="mt-2 text-2xl font-black">Indicator library</h2></div>
-              <label className="text-sm font-semibold">Show
+        <section className="mt-8 rounded-2xl bg-white p-5 dark:bg-gray-900" aria-label="Report filters">
+          <h2 className="text-xl font-black">Review draft figures</h2>
+          <div className="mt-4 flex flex-wrap items-center gap-4">
+            <label className="text-sm font-semibold">Month
+              <select value={reportMonth} onChange={event => setReportMonth(event.target.value)}
+                className="ml-2 rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-gray-700 dark:bg-gray-900">
+                <option value="">All months</option>
+                {[...new Set(records.map(record => record.period).concat(reportMonth ? [reportMonth] : []))].sort().reverse().map(month =>
+                  <option key={month}>{month}</option>)}
+              </select>
+            </label>
+              <label className="text-sm font-semibold">Pillar
                 <select value={selectedPillar} onChange={(event) => setSelectedPillar(event.target.value as Pillar | 'All')} className="ml-2 rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-gray-700 dark:bg-gray-900">
                   <option>All</option>{pillars.map((pillar) => <option key={pillar.name}>{pillar.name}</option>)}
                 </select>
               </label>
+            <label className="flex items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" checked={missingOnly} onChange={event => setMissingOnly(event.target.checked)} />
+              Missing source only
+            </label>
+            <button className="text-sm font-bold underline" onClick={() => {
+              setReportMonth(''); setSelectedPillar('All'); setMissingOnly(false);
+            }}>Clear filters</button>
+          </div>
+          {canReport && <p role="status" className="mt-4 text-sm">
+            Showing {filtered.length} of {records.length} drafts · {withSource} with a source.
+            The indicator figures, log and CSV use these filters. Counts can include repeat participants.
+          </p>}
+        </section>
+
+        <section className="mt-8 grid gap-8 lg:grid-cols-[1.1fr_.9fr]">
+          <div>
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+              <div><p className="text-sm font-bold uppercase tracking-[.16em] text-green-700 dark:text-lime-300">Measure and document</p><h2 className="mt-2 text-2xl font-black">Indicator library</h2></div>
+
             </div>
             <div className="mt-4 space-y-3">
               {visibleIndicators.map((indicator) => {
-                const count = records.filter((record) => record.indicator === indicator.name).length;
+                const entries = filtered.filter(record => record.indicator === indicator.name);
+                const count = entries.length;
+                const total = entries.reduce((sum, record) => sum + record.value, 0);
                 return <article key={indicator.id} className="rounded-xl border border-slate-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div><span className="text-xs font-bold uppercase tracking-wider text-green-700 dark:text-lime-300">{indicator.pillar}</span><h3 className="mt-1 font-extrabold">{indicator.name}</h3></div>
-                    <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600 dark:bg-gray-800 dark:text-gray-300">{count ? count + ' draft record' + (count === 1 ? '' : 's') : 'Not reported'}</span>
+                    <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600 dark:bg-gray-800 dark:text-gray-300">{count ? count + ' draft record' + (count === 1 ? '' : 's') : 'No matching drafts'}</span>
                   </div>
                   <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-gray-400">{indicator.guidance}</p>
-                  <p className="mt-2 text-xs text-slate-500">Unit: {indicator.unit}</p>
+                  <p className="mt-2 text-xs text-slate-500">{count ? <strong className="text-lg text-green-800 dark:text-lime-300">Draft sum · {total.toLocaleString('en-GB', { maximumFractionDigits: 6 })} {indicator.unit}</strong> : indicator.unit}</p>
                 </article>;
               })}
             </div>
@@ -382,14 +426,14 @@ export default function ESG() {
             <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900" aria-labelledby="records-heading">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2"><FileText size={18} className="text-green-700 dark:text-lime-300" /><h2 id="records-heading" className="text-lg font-black">Your reporting log</h2></div>
-                <button type="button" onClick={exportCsv} disabled={records.length === 0} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700"><Download size={14} /> Export CSV</button>
+                <button type="button" onClick={exportCsv} disabled={!filtered.length || !canReport} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700"><Download size={14} /> Export CSV</button>
               </div>
-              {records.length === 0 ? <p className="mt-3 rounded-xl border border-dashed border-slate-300 p-4 text-sm leading-6 text-slate-500 dark:border-gray-700">{apiBaseUrl && apiUser?.role !== 'organizer' ? 'Sign in with an organizer account to view shared records.' : 'No ESG records yet. Add a measured figure and its source will appear here.'}</p> : <ul className="mt-4 space-y-3">
-                {records.map((record) => <li key={record.id} className="rounded-xl bg-slate-50 p-4 dark:bg-gray-800">
+              {filtered.length === 0 ? <p className="mt-3 rounded-xl border border-dashed border-slate-300 p-4 text-sm leading-6 text-slate-500 dark:border-gray-700">{apiBaseUrl && apiUser?.role !== 'organizer' ? 'Sign in with an organizer account to view shared records.' : records.length ? 'No drafts match these filters.' : 'Your first saved draft will appear here.'}</p> : <ul className="mt-4 space-y-3">
+                {filtered.map((record) => <li key={record.id} className="rounded-xl bg-slate-50 p-4 dark:bg-gray-800">
                   <div className="flex items-start justify-between gap-3"><div><span className="text-xs font-bold uppercase tracking-wider text-green-700 dark:text-lime-300">{record.pillar} · {record.period}</span><p className="mt-1 font-bold">{record.indicator}</p><p className="mt-1 text-sm text-slate-600 dark:text-gray-300">{record.value} {record.unit}</p></div><button type="button" disabled={authBusy || saving} onClick={() => {
                     if (window.confirm('Remove this draft for ' + record.period + '?')) void removeRecord(record.id);
                   }} className="text-xs font-semibold text-red-700 hover:underline dark:text-red-300" aria-label={'Remove ' + record.indicator}>Remove</button></div>
-                  <p className="mt-2 text-xs text-slate-500">{record.evidence ? 'Source: ' + record.evidence : 'No source reference added'} · Draft, not verified</p>
+                  <p className="mt-2 break-words text-xs text-slate-500">{record.evidence ? 'Source: ' + record.evidence : 'No source reference added'} · Draft, not verified</p>
                 </li>)}
               </ul>}
             </section>
