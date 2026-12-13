@@ -1,0 +1,234 @@
+import { FormEvent, useMemo, useState } from 'react';
+import { Download, FileText, Leaf, Plus, ShieldCheck, Users } from 'lucide-react';
+
+type Pillar = 'Environment' | 'Social' | 'Governance';
+type Indicator = { id: string; pillar: Pillar; name: string; unit: string; guidance: string };
+
+type EvidenceRecord = {
+  id: string;
+  pillar: Pillar;
+  indicator: string;
+  period: string;
+  value: number;
+  unit: string;
+  evidence: string;
+  createdAt: string;
+};
+
+const indicators: Indicator[] = [
+  { id: 'seedlings', pillar: 'Environment', name: 'Native seedlings planted', unit: 'seedlings', guidance: 'Record the number planted and keep an organizer or activity record.' },
+  { id: 'waste', pillar: 'Environment', name: 'Waste collected and sorted', unit: 'kg', guidance: 'Use a weighed total and note where the clean-up took place.' },
+  { id: 'energy', pillar: 'Environment', name: 'Clean-energy learning sessions', unit: 'sessions', guidance: 'Count sessions delivered; report energy access separately when it is measured.' },
+  { id: 'participants', pillar: 'Social', name: 'Community participation', unit: 'people', guidance: 'Use an aggregate attendance count. Do not enter participant names.' },
+  { id: 'learning', pillar: 'Social', name: 'People completing a learning session', unit: 'people', guidance: 'Count attendance only when the organizer has confirmed it.' },
+  { id: 'accessibility', pillar: 'Social', name: 'Activities with access support', unit: 'activities', guidance: 'Describe the access support offered without collecting sensitive personal data.' },
+  { id: 'checkins', pillar: 'Governance', name: 'Activities with organizer-confirmed attendance', unit: 'activities', guidance: 'Use the event check-in record as the source.' },
+  { id: 'safety', pillar: 'Governance', name: 'Activities with a safety briefing recorded', unit: 'activities', guidance: 'Keep a dated organizer checklist or activity record.' },
+  { id: 'complaints', pillar: 'Governance', name: 'Feedback cases closed within the stated target', unit: 'cases', guidance: 'Report an aggregate count only. Never enter names or complaint details here.' },
+];
+
+const pillars: { name: Pillar; short: string; description: string; icon: typeof Leaf; tone: string }[] = [
+  { name: 'Environment', short: 'E', description: 'Track practical environmental actions and the evidence behind them.', icon: Leaf, tone: 'bg-green-100 text-green-800 dark:bg-green-950/50 dark:text-lime-200' },
+  { name: 'Social', short: 'S', description: 'Show participation, learning and access in community activities.', icon: Users, tone: 'bg-sky-100 text-sky-800 dark:bg-sky-950/50 dark:text-sky-200' },
+  { name: 'Governance', short: 'G', description: 'Record how activities are checked, documented and made accountable.', icon: ShieldCheck, tone: 'bg-violet-100 text-violet-800 dark:bg-violet-950/50 dark:text-violet-200' },
+];
+
+const STORAGE_KEY = 'green-mates-esg-draft-v1';
+
+function loadRecords(): EvidenceRecord[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
+    if (!Array.isArray(saved)) return [];
+    return saved.filter((item): item is EvidenceRecord =>
+      item !== null && typeof item === 'object' &&
+      typeof item.id === 'string' && typeof item.indicator === 'string' &&
+      typeof item.period === 'string' && typeof item.value === 'number' &&
+      typeof item.unit === 'string' && typeof item.evidence === 'string' &&
+      ['Environment', 'Social', 'Governance'].includes(item.pillar)
+    );
+  } catch {
+    return [];
+  }
+}
+
+function csvCell(value: string | number): string {
+  return '"' + String(value).replaceAll('"', '""') + '"';
+}
+
+export default function ESG() {
+  const [records, setRecords] = useState<EvidenceRecord[]>(loadRecords);
+  const [selectedPillar, setSelectedPillar] = useState<Pillar | 'All'>('All');
+  const [indicatorId, setIndicatorId] = useState(indicators[0].id);
+  const [period, setPeriod] = useState(new Date().toISOString().slice(0, 7));
+  const [value, setValue] = useState('');
+  const [evidence, setEvidence] = useState('');
+  const [message, setMessage] = useState('');
+
+  const selectedIndicator = indicators.find((item) => item.id === indicatorId) ?? indicators[0];
+  const visibleIndicators = useMemo(
+    () => selectedPillar === 'All' ? indicators : indicators.filter((item) => item.pillar === selectedPillar),
+    [selectedPillar],
+  );
+
+  const saveRecords = (next: EvidenceRecord[]) => {
+    setRecords(next);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      setMessage('Draft saved in this browser. It has not been reviewed or verified.');
+    } catch {
+      setMessage('This browser could not save the draft. Export your records before leaving this page.');
+    }
+  };
+
+  const addRecord = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const numericValue = Number(value);
+    if (!Number.isFinite(numericValue) || numericValue < 0) {
+      setMessage('Enter a valid zero or positive value.');
+      return;
+    }
+    const record: EvidenceRecord = {
+      id: crypto.randomUUID(),
+      pillar: selectedIndicator.pillar,
+      indicator: selectedIndicator.name,
+      period,
+      value: numericValue,
+      unit: selectedIndicator.unit,
+      evidence: evidence.trim(),
+      createdAt: new Date().toISOString(),
+    };
+    saveRecords([record, ...records]);
+    setValue('');
+    setEvidence('');
+  };
+
+  const exportCsv = () => {
+    const rows = [
+      ['Pillar', 'Indicator', 'Reporting period', 'Value', 'Unit', 'Evidence reference', 'Status'],
+      ...records.map((record) => [record.pillar, record.indicator, record.period, record.value, record.unit, record.evidence, 'Draft - not verified']),
+    ];
+    const csv = rows.map((row) => row.map(csvCell).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'go-green-mates-esg-draft.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const removeRecord = (id: string) => saveRecords(records.filter((record) => record.id !== id));
+
+  return (
+    <div className="min-h-screen bg-[#f6f8f4] text-slate-900 dark:bg-gray-950 dark:text-white">
+      <section className="relative overflow-hidden bg-[#123c2c] text-white">
+        <div className="absolute inset-0 opacity-20" style={{ backgroundImage: 'radial-gradient(circle at 80% 20%, #b5e383 0, transparent 30%), radial-gradient(circle at 10% 100%, #4e9b68 0, transparent 38%)' }} />
+        <div className="relative mx-auto max-w-7xl px-5 py-12 sm:px-8 sm:py-16">
+          <div className="max-w-3xl">
+            <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-[.16em] text-lime-200">
+              <Leaf size={14} /> Go Green Mates · ESG reporting
+            </div>
+            <h1 className="text-4xl font-black tracking-tight sm:text-6xl">Make impact<br /><span className="text-lime-300">clear and accountable.</span></h1>
+            <p className="mt-5 max-w-2xl text-base leading-7 text-green-50/85 sm:text-lg">
+              Organize environmental, social and governance measures around community action. Record a figure only when you can point to its source.
+            </p>
+          </div>
+          <div className="mt-9 grid gap-3 sm:grid-cols-3">
+            <SummaryCard label="Draft records" value={String(records.length)} />
+            <SummaryCard label="Pillars covered" value={String(new Set(records.map((record) => record.pillar)).size)} />
+            <SummaryCard label="Verified records" value="0" />
+          </div>
+        </div>
+      </section>
+
+      <main className="mx-auto max-w-7xl px-5 py-10 sm:px-8">
+        <section aria-labelledby="pillars-heading">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <div>
+              <p className="text-sm font-bold uppercase tracking-[.16em] text-green-700 dark:text-lime-300">A practical starting point</p>
+              <h2 id="pillars-heading" className="mt-2 text-3xl font-black tracking-tight">Three parts of ESG</h2>
+            </div>
+            <p className="max-w-xl text-sm leading-6 text-slate-600 dark:text-gray-400">This is an indicator framework for Go Green Mates. It does not claim certification or compliance with a reporting standard.</p>
+          </div>
+          <div className="mt-6 grid gap-4 md:grid-cols-3">
+            {pillars.map(({ name, short, description, icon: Icon, tone }) => (
+              <article key={name} className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
+                <div className="flex items-center gap-3">
+                  <span className={'flex h-11 w-11 items-center justify-center rounded-xl text-lg font-black ' + tone}>{short}</span>
+                  <div><h3 className="font-extrabold">{name}</h3><p className="text-xs text-slate-500">{records.filter((record) => record.pillar === name).length} draft records</p></div>
+                  <Icon className="ml-auto text-slate-400" size={20} />
+                </div>
+                <p className="mt-4 text-sm leading-6 text-slate-600 dark:text-gray-400">{description}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="mt-12 grid gap-8 lg:grid-cols-[1.1fr_.9fr]">
+          <div>
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+              <div><p className="text-sm font-bold uppercase tracking-[.16em] text-green-700 dark:text-lime-300">Measure and document</p><h2 className="mt-2 text-2xl font-black">Indicator library</h2></div>
+              <label className="text-sm font-semibold">Show
+                <select value={selectedPillar} onChange={(event) => setSelectedPillar(event.target.value as Pillar | 'All')} className="ml-2 rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-gray-700 dark:bg-gray-900">
+                  <option>All</option>{pillars.map((pillar) => <option key={pillar.name}>{pillar.name}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="mt-4 space-y-3">
+              {visibleIndicators.map((indicator) => {
+                const count = records.filter((record) => record.indicator === indicator.name).length;
+                return <article key={indicator.id} className="rounded-xl border border-slate-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div><span className="text-xs font-bold uppercase tracking-wider text-green-700 dark:text-lime-300">{indicator.pillar}</span><h3 className="mt-1 font-extrabold">{indicator.name}</h3></div>
+                    <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600 dark:bg-gray-800 dark:text-gray-300">{count ? count + ' draft record' + (count === 1 ? '' : 's') : 'Not reported'}</span>
+                  </div>
+                  <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-gray-400">{indicator.guidance}</p>
+                  <p className="mt-2 text-xs text-slate-500">Unit: {indicator.unit}</p>
+                </article>;
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-6">
+            <form onSubmit={addRecord} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+              <div className="flex items-center gap-3"><span className="rounded-xl bg-green-100 p-2.5 text-green-800 dark:bg-green-950/50 dark:text-lime-200"><Plus size={19} /></span><div><p className="text-xs font-bold uppercase tracking-widest text-green-700 dark:text-lime-300">Local draft</p><h2 className="text-xl font-black">Add an ESG record</h2></div></div>
+              <label className="mt-5 block text-sm font-semibold">Indicator
+                <select value={indicatorId} onChange={(event) => setIndicatorId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950">
+                  {indicators.map((indicator) => <option key={indicator.id} value={indicator.id}>{indicator.pillar} · {indicator.name}</option>)}
+                </select>
+              </label>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <label className="text-sm font-semibold">Reporting period<input required type="month" value={period} onChange={(event) => setPeriod(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950" /></label>
+                <label className="text-sm font-semibold">Value ({selectedIndicator.unit})<input required type="number" min="0" step="any" value={value} onChange={(event) => setValue(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950" /></label>
+              </div>
+              <label className="mt-3 block text-sm font-semibold">Evidence reference <span className="font-normal text-slate-500">(optional)</span><input maxLength={240} value={evidence} onChange={(event) => setEvidence(event.target.value)} placeholder="For example: activity ID, dated register, or report title" className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950" /></label>
+              <p className="mt-3 text-xs leading-5 text-slate-500">Use aggregate figures. Do not enter personal data, sensitive details, or confidential complaint information.</p>
+              <button className="mt-4 inline-flex items-center gap-2 rounded-xl bg-green-800 px-4 py-3 text-sm font-bold text-white hover:bg-green-700"><Plus size={16} /> Save draft record</button>
+              {message && <p role="status" className="mt-3 rounded-lg bg-green-50 p-3 text-xs leading-5 text-green-900 dark:bg-green-950/40 dark:text-green-100">{message}</p>}
+            </form>
+
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900" aria-labelledby="records-heading">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2"><FileText size={18} className="text-green-700 dark:text-lime-300" /><h2 id="records-heading" className="text-lg font-black">Your reporting log</h2></div>
+                <button type="button" onClick={exportCsv} disabled={records.length === 0} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700"><Download size={14} /> Export CSV</button>
+              </div>
+              {records.length === 0 ? <p className="mt-3 rounded-xl border border-dashed border-slate-300 p-4 text-sm leading-6 text-slate-500 dark:border-gray-700">No ESG records yet. Add a measured figure and its source will appear here.</p> : <ul className="mt-4 space-y-3">
+                {records.map((record) => <li key={record.id} className="rounded-xl bg-slate-50 p-4 dark:bg-gray-800">
+                  <div className="flex items-start justify-between gap-3"><div><span className="text-xs font-bold uppercase tracking-wider text-green-700 dark:text-lime-300">{record.pillar} · {record.period}</span><p className="mt-1 font-bold">{record.indicator}</p><p className="mt-1 text-sm text-slate-600 dark:text-gray-300">{record.value} {record.unit}</p></div><button type="button" onClick={() => removeRecord(record.id)} className="text-xs font-semibold text-red-700 hover:underline dark:text-red-300" aria-label={'Remove ' + record.indicator}>Remove</button></div>
+                  <p className="mt-2 text-xs text-slate-500">{record.evidence ? 'Source: ' + record.evidence : 'No source reference added'} · Draft, not verified</p>
+                </li>)}
+              </ul>}
+            </section>
+          </div>
+        </section>
+
+        <aside className="mt-8 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+          <strong>Reporting note:</strong> Draft records are stored only in this browser and are not sent to Go Green Mates or independently checked. The CSV export is a working record, not an audited ESG report. Verify each figure against its source before sharing it.
+        </aside>
+      </main>
+    </div>
+  );
+}
+
+function SummaryCard({ label, value }: { label: string; value: string }) {
+  return <div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm"><p className="text-2xl font-black text-lime-200 sm:text-3xl">{value}</p><p className="mt-1 text-xs font-semibold text-green-50/75 sm:text-sm">{label}</p></div>;
+}
