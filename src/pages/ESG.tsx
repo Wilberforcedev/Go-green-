@@ -241,14 +241,11 @@ export default function ESG() {
   };
 
   const signOut = async () => {
-    try {
-      await fetch(apiBaseUrl + '/api/auth/logout', { method: 'POST', credentials: 'include' });
-    } finally {
-      setApiUser(null);
-      setRecords([]);
-      setAuthError('');
-      setMessage('');
-    }
+    await fetch(apiBaseUrl + '/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => undefined);
+    setApiUser(null);
+    setRecords([]);
+    setAuthError('');
+    setMessage('');
   };
 
   return (
