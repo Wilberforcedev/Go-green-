@@ -15,12 +15,34 @@ import ESG from './pages/ESG';
 
 type Page = 'home' | 'about' | 'team' | 'services' | 'campaigns' | 'blog' | 'contact' | 'impact' | 'esg';
 
+const pages: Page[] = ['home', 'about', 'team', 'services', 'campaigns', 'blog', 'contact', 'impact', 'esg'];
+
+function pageFromLocation(): Page {
+  const requested = window.location.hash.replace(/^#\/?/, '') || 'home';
+  return pages.includes(requested as Page) ? requested as Page : 'home';
+}
+
 function App() {
-  const [currentPage, setCurrentPage] = useState<Page>('home');
+  const [currentPage, setCurrentPage] = useState<Page>(pageFromLocation);
+
+  useEffect(() => {
+    const syncPageFromLocation = () => setCurrentPage(pageFromLocation());
+    window.addEventListener('popstate', syncPageFromLocation);
+    window.addEventListener('hashchange', syncPageFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncPageFromLocation);
+      window.removeEventListener('hashchange', syncPageFromLocation);
+    };
+  }, []);
 
   const handleNavigate = (page: string) => {
-    setCurrentPage(page as Page);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!pages.includes(page as Page)) return;
+    const nextPage = page as Page;
+    const nextHash = nextPage === 'home' ? '' : '#/' + nextPage;
+    if (window.location.hash !== nextHash) {
+      window.history.pushState(null, '', window.location.pathname + window.location.search + nextHash);
+    }
+    setCurrentPage(nextPage);
   };
 
   useEffect(() => {
