@@ -1,4 +1,5 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
 import { Download, FileText, Leaf, Plus, ShieldCheck, Users } from 'lucide-react';
 
 type Pillar = 'Environment' | 'Social' | 'Governance';
@@ -113,7 +114,7 @@ export default function ESG() {
     link.href = url;
     link.download = 'go-green-mates-esg-draft.csv';
     link.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
   };
 
   const removeRecord = (id: string) => saveRecords(records.filter((record) => record.id !== id));
