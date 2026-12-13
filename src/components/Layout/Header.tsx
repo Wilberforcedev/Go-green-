@@ -18,6 +18,7 @@ export default function Header({ currentPage, onNavigate }: HeaderProps) {
     { label: 'Services', value: 'services' },
     { label: 'Campaigns & Partners', value: 'campaigns' },
     { label: 'Impact Hub', value: 'impact' },
+    { label: 'ESG & Impact', value: 'esg' },
     { label: 'Blog', value: 'blog' },
     { label: 'Contact', value: 'contact' },
   ];
