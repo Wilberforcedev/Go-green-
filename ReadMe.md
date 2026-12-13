@@ -29,6 +29,15 @@ Choose **Edit** in the log to correct a draft. Saving preserves its ID and creat
 
 When `VITE_API_BASE_URL` is configured, an organizer can sign in with an existing organizer account and save drafts to the API database. Records are scoped to that account and remain unverified drafts. Without the API setting, drafts are saved only in the current browser. Existing browser drafts are not uploaded automatically when API mode is enabled. No results are prefilled, and the indicator library does not claim compliance with a reporting standard. Do not enter participant names, sensitive personal information, or confidential complaint details. Verify each figure against its source before sharing it.
 
+### Attendance from Impact Hub
+
+With the API configured, sign in as an organizer and select **Preview attendance** on the ESG page. The month follows the activity start in East Africa Time (UTC+3), including for activities checked in later. Counts cover only activities created by that account. Two check-ins by the same account at different activities count as two visits and one participating account. Activities count once if they have at least one confirmed visit. Adding monthly participation figures can count returning participants more than once.
+
+Save either figure separately as an unverified draft. A timestamped source reference accompanies each import. A later check-in does not change saved figures. Refresh the preview and edit the existing draft if needed. An empty month does not generate a zero draft.
+
+- `POST /api/esg/attendance/preview` accepts `organizer_id` and `period` (YYYY-MM) and returns aggregate counts and existing indicator keys.
+- `POST /api/esg/attendance/import` also requires `indicator_id` (participants or checkins) and the positive `expected_count` from the preview. The server checks ownership, recalculates the figure and rejects changed counts or an existing draft for that indicator and month. Manual entries remain independent, so avoid adding overlapping figures.
+
 ## Run locally
 
 Requirements: Node.js 18+ and npm.
