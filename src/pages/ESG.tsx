@@ -16,6 +16,34 @@ type EvidenceRecord = {
   createdAt: string;
 };
 
+type ESGUser = { display_name: string; email: string; role: 'participant' | 'organizer' };
+type ESGApiRecord = {
+  id: string; indicator_id: string; pillar: Pillar; indicator: string;
+  period: string; value: number; unit: string; evidence: string; created_at: string;
+};
+
+const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
+
+function mapApiRecord(record: ESGApiRecord): EvidenceRecord {
+  return { ...record, createdAt: record.created_at };
+}
+
+async function fetchApiRecords(baseUrl: string): Promise<EvidenceRecord[]> {
+  const response = await fetch(baseUrl + '/api/esg/records', { credentials: 'include' });
+  if (!response.ok) throw new Error('Could not load ESG records from the API.');
+  const payload = await response.json() as { records: ESGApiRecord[] };
+  return payload.records.map(mapApiRecord);
+}
+
+async function getApiError(response: Response, fallback: string): Promise<string> {
+  try {
+    const payload = await response.json() as { detail?: string };
+    return payload.detail ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 const indicators: Indicator[] = [
   { id: 'seedlings', pillar: 'Environment', name: 'Native seedlings planted', unit: 'seedlings', guidance: 'Record the number planted and keep an organizer or activity record.' },
   { id: 'waste', pillar: 'Environment', name: 'Waste collected and sorted', unit: 'kg', guidance: 'Use a weighed total and note where the clean-up took place.' },
@@ -57,13 +85,41 @@ function csvCell(value: string | number): string {
 }
 
 export default function ESG() {
-  const [records, setRecords] = useState<EvidenceRecord[]>(loadRecords);
+  const [records, setRecords] = useState<EvidenceRecord[]>(() => apiBaseUrl ? [] : loadRecords());
   const [selectedPillar, setSelectedPillar] = useState<Pillar | 'All'>('All');
   const [indicatorId, setIndicatorId] = useState(indicators[0].id);
   const [period, setPeriod] = useState(new Date().toISOString().slice(0, 7));
   const [value, setValue] = useState('');
   const [evidence, setEvidence] = useState('');
   const [message, setMessage] = useState('');
+  const [apiUser, setApiUser] = useState<ESGUser | null>(null);
+  const [authLoading, setAuthLoading] = useState(Boolean(apiBaseUrl));
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+
+  useEffect(() => {
+    if (!apiBaseUrl) return;
+    let active = true;
+    const restoreSession = async () => {
+      try {
+        const response = await fetch(apiBaseUrl + '/api/auth/me', { credentials: 'include' });
+        if (response.status === 401) return;
+        if (!response.ok) throw new Error('Could not check the organizer session.');
+        const payload = await response.json() as { user: ESGUser };
+        if (!active) return;
+        setApiUser(payload.user);
+        if (payload.user.role === 'organizer') setRecords(await fetchApiRecords(apiBaseUrl));
+      } catch {
+        if (active) setAuthError('The shared ESG service is unavailable. Your records were not changed.');
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    };
+    void restoreSession();
+    return () => { active = false; };
+  }, []);
 
   const selectedIndicator = indicators.find((item) => item.id === indicatorId) ?? indicators[0];
   const visibleIndicators = useMemo(
@@ -81,24 +137,45 @@ export default function ESG() {
     }
   };
 
-  const addRecord = (event: FormEvent<HTMLFormElement>) => {
+  const addRecord = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const numericValue = Number(value);
     if (!Number.isFinite(numericValue) || numericValue < 0) {
       setMessage('Enter a valid zero or positive value.');
       return;
     }
-    const record: EvidenceRecord = {
-      id: crypto.randomUUID(),
-      pillar: selectedIndicator.pillar,
-      indicator: selectedIndicator.name,
-      period,
-      value: numericValue,
-      unit: selectedIndicator.unit,
-      evidence: evidence.trim(),
-      createdAt: new Date().toISOString(),
-    };
-    saveRecords([record, ...records]);
+
+    const evidenceReference = evidence.trim();
+    if (apiBaseUrl && apiUser?.role === 'organizer') {
+      setMessage('');
+      try {
+        const response = await fetch(apiBaseUrl + '/api/esg/records', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ indicator_id: indicatorId, period, value: numericValue, evidence: evidenceReference }),
+        });
+        if (!response.ok) throw new Error(await getApiError(response, 'Could not save the ESG record.'));
+        const payload = await response.json() as { record: ESGApiRecord };
+        setRecords((current) => [mapApiRecord(payload.record), ...current]);
+        setMessage('Saved to your shared organizer account as an unverified draft.');
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : 'Could not save the ESG record.');
+        return;
+      }
+    } else {
+      const record: EvidenceRecord = {
+        id: crypto.randomUUID(),
+        pillar: selectedIndicator.pillar,
+        indicator: selectedIndicator.name,
+        period,
+        value: numericValue,
+        unit: selectedIndicator.unit,
+        evidence: evidenceReference,
+        createdAt: new Date().toISOString(),
+      };
+      saveRecords([record, ...records]);
+    }
     setValue('');
     setEvidence('');
   };
@@ -117,7 +194,62 @@ export default function ESG() {
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   };
 
-  const removeRecord = (id: string) => saveRecords(records.filter((record) => record.id !== id));
+  const removeRecord = async (id: string) => {
+    if (apiBaseUrl && apiUser?.role === 'organizer') {
+      try {
+        const response = await fetch(apiBaseUrl + '/api/esg/records/' + encodeURIComponent(id), {
+          method: 'DELETE',
+          credentials: 'include',
+        });
+        if (!response.ok) throw new Error(await getApiError(response, 'Could not remove the ESG draft.'));
+        setRecords((current) => current.filter((record) => record.id !== id));
+        setMessage('Draft removed from the shared organizer account.');
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : 'Could not remove the ESG draft.');
+      }
+      return;
+    }
+    saveRecords(records.filter((record) => record.id !== id));
+  };
+
+  const signIn = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setAuthBusy(true);
+    setAuthError('');
+    try {
+      const response = await fetch(apiBaseUrl + '/api/auth/login', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: authEmail, password: authPassword }),
+      });
+      if (!response.ok) throw new Error(await getApiError(response, 'Sign-in failed.'));
+      const payload = await response.json() as { user: ESGUser };
+      setApiUser(payload.user);
+      if (payload.user.role !== 'organizer') {
+        setRecords([]);
+        setAuthError('This account is a participant. ESG records are available to organizer accounts.');
+      } else {
+        setRecords(await fetchApiRecords(apiBaseUrl));
+      }
+      setAuthPassword('');
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Sign-in failed.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const signOut = async () => {
+    try {
+      await fetch(apiBaseUrl + '/api/auth/logout', { method: 'POST', credentials: 'include' });
+    } finally {
+      setApiUser(null);
+      setRecords([]);
+      setAuthError('');
+      setMessage('');
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#f6f8f4] text-slate-900 dark:bg-gray-950 dark:text-white">
@@ -134,7 +266,7 @@ export default function ESG() {
             </p>
           </div>
           <div className="mt-9 grid gap-3 sm:grid-cols-3">
-            <SummaryCard label="Draft records" value={String(records.length)} />
+            <SummaryCard label={apiBaseUrl ? 'Shared draft records' : 'Browser draft records'} value={authLoading ? '…' : String(records.length)} />
             <SummaryCard label="Pillars covered" value={String(new Set(records.map((record) => record.pillar)).size)} />
             <SummaryCard label="Verified records" value="0" />
           </div>
@@ -142,6 +274,24 @@ export default function ESG() {
       </section>
 
       <main className="mx-auto max-w-7xl px-5 py-10 sm:px-8">
+        {apiBaseUrl && <section className="mb-8 rounded-2xl border border-slate-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900" aria-labelledby="shared-account-heading">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-widest text-green-700 dark:text-lime-300">Shared records</p>
+              <h2 id="shared-account-heading" className="mt-1 text-xl font-black">Organizer account</h2>
+              <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600 dark:text-gray-400">Sign in to save ESG drafts to the API database so they are available across devices. Only organizer accounts can manage these records.</p>
+            </div>
+            {apiUser && <button type="button" onClick={signOut} className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-bold dark:border-gray-700">Sign out</button>}
+          </div>
+          {authLoading ? <p className="mt-4 text-sm text-slate-500">Checking account session…</p> : apiUser ? <p className="mt-4 rounded-lg bg-slate-50 p-3 text-sm dark:bg-gray-800">{apiUser.display_name} · {apiUser.role === 'organizer' ? 'Organizer access' : 'Participant access only'}</p> : <form onSubmit={signIn} className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+            <label className="text-sm font-semibold">Email<input required type="email" autoComplete="username" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950" /></label>
+            <label className="text-sm font-semibold">Password<input required type="password" autoComplete="current-password" value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950" /></label>
+            <button disabled={authBusy} className="rounded-xl bg-green-800 px-4 py-3 text-sm font-bold text-white disabled:opacity-60">{authBusy ? 'Signing in…' : 'Sign in'}</button>
+          </form>}
+          {authError && <p role="alert" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">{authError}</p>}
+          {!apiUser && !authLoading && <p className="mt-3 text-xs text-slate-500">Need an organizer account? Create one in the <a href="#/impact" className="font-bold text-green-800 underline dark:text-lime-300">Impact Hub</a> using the private organizer invite code.</p>}
+        </section>}
+
         <section aria-labelledby="pillars-heading">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div>
@@ -190,8 +340,8 @@ export default function ESG() {
           </div>
 
           <div className="space-y-6">
-            <form onSubmit={addRecord} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
-              <div className="flex items-center gap-3"><span className="rounded-xl bg-green-100 p-2.5 text-green-800 dark:bg-green-950/50 dark:text-lime-200"><Plus size={19} /></span><div><p className="text-xs font-bold uppercase tracking-widest text-green-700 dark:text-lime-300">Local draft</p><h2 className="text-xl font-black">Add an ESG record</h2></div></div>
+            {(!apiBaseUrl || apiUser?.role === 'organizer') ? <form onSubmit={addRecord} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+              <div className="flex items-center gap-3"><span className="rounded-xl bg-green-100 p-2.5 text-green-800 dark:bg-green-950/50 dark:text-lime-200"><Plus size={19} /></span><div><p className="text-xs font-bold uppercase tracking-widest text-green-700 dark:text-lime-300">{apiBaseUrl ? 'Shared draft' : 'Local draft'}</p><h2 className="text-xl font-black">Add an ESG record</h2></div></div>
               <label className="mt-5 block text-sm font-semibold">Indicator
                 <select value={indicatorId} onChange={(event) => setIndicatorId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950">
                   {indicators.map((indicator) => <option key={indicator.id} value={indicator.id}>{indicator.pillar} · {indicator.name}</option>)}
@@ -205,14 +355,14 @@ export default function ESG() {
               <p className="mt-3 text-xs leading-5 text-slate-500">Use aggregate figures. Do not enter personal data, sensitive details, or confidential complaint information.</p>
               <button className="mt-4 inline-flex items-center gap-2 rounded-xl bg-green-800 px-4 py-3 text-sm font-bold text-white hover:bg-green-700"><Plus size={16} /> Save draft record</button>
               {message && <p role="status" className="mt-3 rounded-lg bg-green-50 p-3 text-xs leading-5 text-green-900 dark:bg-green-950/40 dark:text-green-100">{message}</p>}
-            </form>
+            </form> : <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-5 text-sm leading-6 text-slate-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">Sign in with an organizer account above to add ESG records.</div>}
 
             <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900" aria-labelledby="records-heading">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2"><FileText size={18} className="text-green-700 dark:text-lime-300" /><h2 id="records-heading" className="text-lg font-black">Your reporting log</h2></div>
                 <button type="button" onClick={exportCsv} disabled={records.length === 0} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700"><Download size={14} /> Export CSV</button>
               </div>
-              {records.length === 0 ? <p className="mt-3 rounded-xl border border-dashed border-slate-300 p-4 text-sm leading-6 text-slate-500 dark:border-gray-700">No ESG records yet. Add a measured figure and its source will appear here.</p> : <ul className="mt-4 space-y-3">
+              {records.length === 0 ? <p className="mt-3 rounded-xl border border-dashed border-slate-300 p-4 text-sm leading-6 text-slate-500 dark:border-gray-700">{apiBaseUrl && apiUser?.role !== 'organizer' ? 'Sign in with an organizer account to view shared records.' : 'No ESG records yet. Add a measured figure and its source will appear here.'}</p> : <ul className="mt-4 space-y-3">
                 {records.map((record) => <li key={record.id} className="rounded-xl bg-slate-50 p-4 dark:bg-gray-800">
                   <div className="flex items-start justify-between gap-3"><div><span className="text-xs font-bold uppercase tracking-wider text-green-700 dark:text-lime-300">{record.pillar} · {record.period}</span><p className="mt-1 font-bold">{record.indicator}</p><p className="mt-1 text-sm text-slate-600 dark:text-gray-300">{record.value} {record.unit}</p></div><button type="button" onClick={() => removeRecord(record.id)} className="text-xs font-semibold text-red-700 hover:underline dark:text-red-300" aria-label={'Remove ' + record.indicator}>Remove</button></div>
                   <p className="mt-2 text-xs text-slate-500">{record.evidence ? 'Source: ' + record.evidence : 'No source reference added'} · Draft, not verified</p>
@@ -223,7 +373,7 @@ export default function ESG() {
         </section>
 
         <aside className="mt-8 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
-          <strong>Reporting note:</strong> Draft records are stored only in this browser and are not sent to Go Green Mates or independently checked. The CSV export is a working record, not an audited ESG report. Verify each figure against its source before sharing it.
+          <strong>Reporting note:</strong> {apiBaseUrl ? 'Organizer records are stored in the API database for the signed-in account, but remain unverified draft data. ' : 'Draft records are stored only in this browser and are not sent to Go Green Mates. '}The CSV export is a working record, not an audited ESG report. Verify each figure against its source before sharing it.
         </aside>
       </main>
     </div>
