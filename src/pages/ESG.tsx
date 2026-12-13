@@ -53,7 +53,7 @@ function loadRecords(): EvidenceRecord[] {
 }
 
 function csvCell(value: string | number): string {
-  return '"' + String(value).replaceAll('"', '""') + '"';
+  return '"' + String(value).replace(/"/g, '""') + '"';
 }
 
 export default function ESG() {
