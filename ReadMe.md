@@ -21,7 +21,7 @@ Site pages use shareable hash routes (for example, `/#/esg`). You can refresh or
 
 The **ESG & Impact** page provides a starter indicator library for environmental, social, and governance reporting. Organizers can add aggregate figures with a reporting period and an optional source reference, then export the log as CSV.
 
-When `VITE_API_BASE_URL` is configured, an organizer can sign in with an existing organizer account and save drafts to the API database. Records are scoped to that account and remain unverified drafts. Without the API setting, drafts are saved only in the current browser. No results are prefilled, and the indicator library does not claim compliance with a reporting standard. Do not enter participant names, sensitive personal information, or confidential complaint details. Verify each figure against its source before sharing it.
+When `VITE_API_BASE_URL` is configured, an organizer can sign in with an existing organizer account and save drafts to the API database. Records are scoped to that account and remain unverified drafts. Without the API setting, drafts are saved only in the current browser. Existing browser drafts are not uploaded automatically when API mode is enabled. No results are prefilled, and the indicator library does not claim compliance with a reporting standard. Do not enter participant names, sensitive personal information, or confidential complaint details. Verify each figure against its source before sharing it.
 
 ## Run locally
 
@@ -75,7 +75,7 @@ To show API summaries in the React app, start the API, then in a second terminal
 - Signed-in participants register with `POST /api/activities/{activity_id}/registrations`.
 - Participants can cancel their own registration before the activity starts with `DELETE /api/activities/{activity_id}/registrations`.
 - Organizers view registrations at `GET /api/activities/{activity_id}/registrations`, check in a registered participant after the activity starts, and review the last 100 registration changes at `GET /api/activities/{activity_id}/audit`.
-- Organizers manage their own ESG drafts with `GET /api/esg/records`, `POST /api/esg/records`, and `DELETE /api/esg/records/{record_id}`. Drafts store an indicator, reporting month, value, unit, optional source reference, and creation timestamp. The API never marks entries verified.
+- Organizers manage their own ESG drafts with `GET /api/esg/records`, `POST /api/esg/records`, and `DELETE /api/esg/records/{record_id}`. Drafts store an indicator, reporting month, value, unit, optional source reference, and creation timestamp. The API never marks entries verified. These endpoints require an organizer session; records created by one organizer account are not visible to other accounts.
 - `GET /api/health` checks that the service is responding.
 - `POST /api/impact/summary` groups submitted activity quantities, such as seedlings planted or kilograms of waste sorted.
 
