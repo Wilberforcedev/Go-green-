@@ -22,7 +22,7 @@ from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 SESSION_COOKIE = "go_green_session"
 SESSION_DAYS = 14
@@ -122,12 +122,20 @@ class ESGRecordCreate(BaseModel):
     value: Decimal = Field(ge=0, le=1_000_000_000)
     evidence: str = Field(default="", max_length=240)
 
+    @model_validator(mode="after")
+    def validate_quantity(self) -> ESGRecordCreate:
+        if self.indicator_id != ESGIndicator.waste and self.value != self.value.to_integral_value():
+            raise ValueError("Use a whole number for counts")
+        return self
+
     @field_validator("period")
     @classmethod
     def validate_period(cls, value: str) -> str:
         if (
             len(value) != 7
             or value[4] != "-"
+            or not value.isascii()
+            or value[:4] == "0000"
             or not value[:4].isdigit()
             or not value[5:].isdigit()
             or not 1 <= int(value[5:]) <= 12
@@ -665,7 +673,7 @@ def create_app(
                     pillar,
                     indicator,
                     payload.period,
-                    format(payload.value, "f"),
+                    str(payload.value),
                     unit,
                     payload.evidence,
                     created_at,
