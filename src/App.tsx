@@ -11,8 +11,9 @@ import Campaigns from './pages/Campaigns';
 import Blog from './pages/Blog';
 import Contact from './pages/Contact';
 import ImpactHub from './pages/ImpactHub';
+import ESG from './pages/ESG';
 
-type Page = 'home' | 'about' | 'team' | 'services' | 'campaigns' | 'blog' | 'contact' | 'impact';
+type Page = 'home' | 'about' | 'team' | 'services' | 'campaigns' | 'blog' | 'contact' | 'impact' | 'esg';
 
 function App() {
   const [currentPage, setCurrentPage] = useState<Page>('home');
@@ -44,6 +45,8 @@ function App() {
         return <Contact />;
       case 'impact':
         return <ImpactHub />;
+      case 'esg':
+        return <ESG />;
       default:
         return <Home />;
     }
