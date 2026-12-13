@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
@@ -147,6 +148,10 @@ class ESGRecordCreate(BaseModel):
     @classmethod
     def trim_evidence(cls, value: str) -> str:
         return value.strip()
+
+
+class ESGRecordUpdate(ESGRecordCreate):
+    revision: str = Field(pattern="^[0-9a-f]{64}$")
 
 
 class ActivityCreate(BaseModel):
@@ -292,7 +297,9 @@ def _public_user(user: sqlite3.Row | dict) -> dict[str, str]:
     }
 
 def _public_esg_record(row: sqlite3.Row) -> dict:
+    fields = [row[key] for key in ("id", "indicator_id", "period", "value", "evidence")]
     return {
+        "revision": hashlib.sha256(json.dumps(fields).encode()).hexdigest(),
         "id": row["id"],
         "indicator_id": row["indicator_id"],
         "pillar": row["pillar"],
@@ -340,7 +347,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=allowed_origins,
         allow_credentials=True,
-        allow_methods=["DELETE", "GET", "POST"],
+        allow_methods=["DELETE", "GET", "POST", "PUT"],
         allow_headers=["Content-Type"],
     )
     app.state.database_path = db_path
@@ -687,6 +694,37 @@ def create_app(
                 (record_id, user["id"]),
             ).fetchone()
         return {"record": _public_esg_record(row)}
+
+    @app.put("/api/esg/records/{record_id}")
+    def update_esg_record(
+        record_id: str,
+        payload: ESGRecordUpdate,
+        user: dict[str, str] = Depends(organizer_user),
+    ) -> dict:
+        pillar, indicator, unit = ESG_INDICATORS[payload.indicator_id]
+        lookup = "SELECT * FROM esg_records WHERE id = ? AND created_by = ? AND status = 'draft'"
+        owner_key = (record_id, user["id"])
+        with _database(db_path) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            current = connection.execute(lookup, owner_key).fetchone()
+            if current is None:
+                raise HTTPException(status_code=404, detail="Draft no longer available. Reload the page.")
+            if payload.revision != _public_esg_record(current)["revision"]:
+                raise HTTPException(
+                    status_code=409,
+                    detail="This draft has changed. Copy your edits and reload before trying again.",
+                )
+            connection.execute(
+                """
+                UPDATE esg_records SET indicator_id = ?, pillar = ?, indicator = ?,
+                    period = ?, value = ?, unit = ?, evidence = ?
+                WHERE id = ? AND created_by = ? AND status = 'draft'
+                """,
+                (payload.indicator_id.value, pillar, indicator, payload.period,
+                 str(payload.value), unit, payload.evidence, *owner_key),
+            )
+            updated = connection.execute(lookup, owner_key).fetchone()
+        return {"record": _public_esg_record(updated)}
 
     @app.delete("/api/esg/records/{record_id}", status_code=status.HTTP_204_NO_CONTENT)
     def delete_esg_record(
