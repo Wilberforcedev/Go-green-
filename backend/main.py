@@ -118,7 +118,20 @@ class ImpactSummaryRequest(BaseModel):
 
 class ESGRecordCreate(BaseModel):
     indicator_id: ESGIndicator
-    period: str = Field(pattern=r"^\\d{4}-(0[1-9]|1[0-2])$")
+    period: str = Field(min_length=7, max_length=7)
+
+    @field_validator("period")
+    @classmethod
+    def validate_period(cls, value: str) -> str:
+        if (
+            len(value) != 7
+            or value[4] != "-"
+            or not value[:4].isdigit()
+            or not value[5:].isdigit()
+            or not 1 <= int(value[5:]) <= 12
+        ):
+            raise ValueError("period must use YYYY-MM format")
+        return value
     value: Decimal = Field(ge=0, le=1_000_000_000)
     evidence: str = Field(default="", max_length=240)
 
@@ -213,6 +226,21 @@ def _initialize_database(database_path: Path) -> None:
                 action TEXT NOT NULL CHECK (action IN ('registered', 'cancelled', 'checked_in')),
                 created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS esg_records (
+                id TEXT PRIMARY KEY,
+                created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                indicator_id TEXT NOT NULL,
+                pillar TEXT NOT NULL CHECK (pillar IN ('Environment', 'Social', 'Governance')),
+                indicator TEXT NOT NULL,
+                period TEXT NOT NULL CHECK (length(period) = 7),
+                value TEXT NOT NULL,
+                unit TEXT NOT NULL,
+                evidence TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'draft' CHECK (status = 'draft'),
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_esg_records_owner_period
+                ON esg_records(created_by, period DESC, created_at DESC);
             CREATE INDEX IF NOT EXISTS idx_activities_starts_at ON activities(starts_at);
             CREATE INDEX IF NOT EXISTS idx_registrations_activity ON registrations(activity_id);
             CREATE INDEX IF NOT EXISTS idx_activity_audit_activity ON activity_audit(activity_id, created_at);
