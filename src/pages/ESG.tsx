@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { FormEvent } from 'react';
 import { Download, FileText, Leaf, Plus, ShieldCheck, Users } from 'lucide-react';
 
@@ -159,7 +160,23 @@ export default function ESG() {
     record.period === priorMonth && (!missingOnly || !record.evidence.trim())
   ) : [];
   const withSource = filtered.filter(record => record.evidence.trim()).length;
-  const canReport = !apiBaseUrl || (apiUser?.role === 'organizer' && !authLoading && !authBusy);
+  const canReport = !apiBaseUrl || (apiUser?.role === 'organizer' && !authLoading && !authBusy && !authError);
+  const summary = visibleIndicators.map(indicator => {
+    const entries = filtered.filter(record => record.indicator === indicator.name);
+    const prior = priorRecords.filter(record => record.indicator === indicator.name);
+    const sum = (items: EvidenceRecord[]) =>
+      Number(items.reduce((acc, item) => acc + item.value, 0).toPrecision(15));
+    const total = sum(entries);
+    const before = sum(prior);
+    return {
+      indicator, total, before, count: entries.length, priorCount: prior.length,
+      sourced: entries.filter(item => item.evidence.trim()).length,
+      change: Number((total - before).toPrecision(12)),
+    };
+  });
+  const hasReport = canReport && !saving && summary.some(row => row.count || row.priorCount);
+  const scope = [reportMonth || 'All months', selectedPillar === 'All' ? 'All pillars' : selectedPillar,
+    missingOnly ? 'Missing sources only' : 'All source statuses'].join(' · ');
 
   const saveRecords = (next: EvidenceRecord[]) => {
     setRecords(next);
@@ -198,7 +215,7 @@ export default function ESG() {
 
   const addRecord = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (saving || authBusy || authLoading) return;
+    if (saving || !canReport) return;
     const numericValue = Number(value);
     if (!Number.isFinite(numericValue) || numericValue < 0 || numericValue > 1_000_000_000) {
       setMessage('Enter a value between zero and 1,000,000,000.');
@@ -264,8 +281,16 @@ export default function ESG() {
     setEvidence('');
   };
 
-  const exportCsv = () => {
-    const rows = [
+  const exportCsv = (aggregate = false) => {
+    const rows = aggregate ? [
+      ['Pillar', 'Indicator', 'Unit', 'Period', 'Total', 'Previous period', 'Previous total', 'Change',
+        'Drafts', 'With source', 'Source filter', 'Status'],
+      ...summary.map(({ indicator, total, count, priorCount, before, change, sourced }) => [
+        indicator.pillar, indicator.name, indicator.unit, reportMonth || 'All months', count ? total : '',
+        priorMonth, priorCount ? before : '', count && priorCount ? change : '', count, sourced,
+        missingOnly ? 'Missing only' : 'All', 'Unverified draft',
+      ]),
+    ] : [
       ['Pillar', 'Indicator', 'Reporting period', 'Value', 'Unit', 'Evidence reference', 'Status'],
       ...filtered.map((record) => [record.pillar, record.indicator, record.period, record.value, record.unit, record.evidence, 'Draft - not verified']),
     ];
@@ -273,7 +298,7 @@ export default function ESG() {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'go-green-mates-esg-draft-' + (reportMonth || 'all-months') + '.csv';
+    link.download = 'go-green-mates-esg-' + (aggregate ? 'summary-' : 'draft-') + (reportMonth || 'all-months') + '.csv';
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   };
@@ -327,6 +352,19 @@ export default function ESG() {
     }
   };
 
+  const retryLoad = async () => {
+    setAuthBusy(true);
+    try {
+      const drafts = await fetchApiRecords(apiBaseUrl);
+      setRecords(drafts);
+      setAuthError('');
+    } catch {
+      setAuthError('Unable to reload drafts. Check your connection or sign in again.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
   const signOut = async () => {
     setAuthBusy(true);
     let resultMessage = '';
@@ -350,6 +388,44 @@ export default function ESG() {
     setAuthError(resultMessage);
     setMessage('');
   };
+
+  const report = (
+    <section className="bg-white p-4 text-slate-950">
+      <p className="text-xs font-bold uppercase tracking-widest">Go Green Mates · Unverified draft</p>
+      <h2 className="mt-2 text-2xl font-black">ESG activity summary</h2>
+      <p className="my-2 text-sm">{scope}</p>
+      <p className="mb-5 text-sm">{filtered.length} saved drafts · {withSource} with a source · {filtered.length - withSource} missing a source</p>
+      <div className="overflow-x-auto print:overflow-visible">
+        <table className="w-full text-right text-sm tabular-nums">
+          <thead className="border-y-2 border-slate-800">
+            <tr>
+              <th scope="col" className="py-3 text-left">Indicator and unit</th>
+              {priorMonth && <th scope="col" className="px-2">{priorMonth}</th>}
+              <th scope="col" className="px-2">{reportMonth || 'Total'}</th>
+              {priorMonth && <th scope="col" className="px-2">Change</th>}
+              <th scope="col">With source / drafts</th>
+            </tr>
+          </thead>
+          <tbody>
+            {summary.map(({ indicator, total, count, before, priorCount, change, sourced }) =>
+              <tr key={indicator.id} className="break-inside-avoid border-b border-slate-300">
+                <th scope="row" className="py-2 pr-3 text-left font-medium">
+                  <span className="block text-xs font-bold uppercase tracking-wide">{indicator.pillar}</span>
+                  {indicator.name} ({indicator.unit})
+                </th>
+                {priorMonth && <td className="px-2">{priorCount ? formatAmount(before) : '—'}</td>}
+                <td className="px-2 font-bold">{count ? formatAmount(total) : '—'}</td>
+                {priorMonth && <td className="px-2">{count && priorCount ? (change > 0 ? '+' : '') + formatAmount(change) : '—'}</td>}
+                <td>{count ? sourced + ' / ' + count : '—'}</td>
+              </tr>)}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-4 text-xs leading-5">A dash means data is missing or a comparison is unavailable. A zero is a recorded figure.
+        Source counts cover the selected period. A reference does not confirm accuracy. Participation may include repeat visits.</p>
+      <p className="mt-2 text-xs">Prepared {new Date().toLocaleDateString('en-GB', { dateStyle: 'long' })} · {apiBaseUrl ? 'Organizer account' : 'Browser drafts'}</p>
+    </section>
+  );
 
   return (
     <div className="min-h-screen bg-[#f6f8f4] text-slate-900 dark:bg-gray-950 dark:text-white">
@@ -389,6 +465,8 @@ export default function ESG() {
             <button disabled={authBusy} className="rounded-xl bg-green-800 px-4 py-3 text-sm font-bold text-white disabled:opacity-60">{authBusy ? 'Signing in…' : 'Sign in'}</button>
           </form>}
           {authError && <p role="alert" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">{authError}</p>}
+          {authError && apiUser?.role === 'organizer' && <button type="button" disabled={authBusy}
+            onClick={retryLoad} className="mt-3 text-sm font-bold underline">Reload drafts</button>}
           {!apiUser && !authLoading && <p className="mt-3 text-xs text-slate-500">Need an organizer account? Create one in the <a href="#/impact" className="font-bold text-green-800 underline dark:text-lime-300">Impact Hub</a> using the private organizer invite code.</p>}
         </section>}
 
@@ -445,6 +523,27 @@ export default function ESG() {
           </p>}
         </section>
 
+        {createPortal(<div className="hidden print:block">
+          <style>{'@media print { #root { display: none !important } body { background: white !important } }'}</style>
+          {hasReport ? report : <p>No saved ESG figures available for this selection.</p>}
+        </div>, document.body)}
+        {hasReport && <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-900">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="font-extrabold">Share a summary</h2>
+              <p className="text-sm text-slate-600 dark:text-gray-300">Saved totals only. Evidence references and account details stay private.</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button onClick={() => exportCsv(true)} className="rounded-xl border px-4 py-3 text-sm font-bold">Summary CSV</button>
+              <button onClick={() => window.print()} className="rounded-xl bg-green-800 px-4 py-3 text-sm font-bold text-white">Print or save PDF</button>
+            </div>
+          </div>
+          <details className="mt-4">
+            <summary className="cursor-pointer text-sm font-bold underline">Preview summary</summary>
+            {report}
+          </details>
+        </section>}
+
         <section className="mt-8 grid gap-8 lg:grid-cols-[1.1fr_.9fr]">
           <div>
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
@@ -452,13 +551,7 @@ export default function ESG() {
 
             </div>
             <div className="mt-4 space-y-3">
-              {visibleIndicators.map((indicator) => {
-                const entries = filtered.filter(record => record.indicator === indicator.name);
-                const count = entries.length;
-                const total = entries.reduce((sum, record) => sum + record.value, 0);
-                const prior = priorRecords.filter(record => record.indicator === indicator.name);
-                const before = prior.reduce((sum, record) => sum + record.value, 0);
-                const change = Number(total.toPrecision(15)) - Number(before.toPrecision(15));
+              {summary.map(({ indicator, count, total, priorCount, before, change }) => {
                 return <article key={indicator.id} className="rounded-xl border border-slate-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div><span className="text-xs font-bold uppercase tracking-wider text-green-700 dark:text-lime-300">{indicator.pillar}</span><h3 className="mt-1 font-extrabold">{indicator.name}</h3></div>
@@ -467,8 +560,8 @@ export default function ESG() {
                   <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-gray-400">{indicator.guidance}</p>
                   <p className="mt-2 text-xs text-slate-500">{count ? <strong className="text-lg text-green-800 dark:text-lime-300">Draft sum · {formatAmount(total)} {indicator.unit}</strong> : indicator.unit}</p>
                   {priorMonth && canReport && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-sm dark:border-gray-700">
-                    <span>{priorMonth} · {prior.length ? formatAmount(before) + ' ' + indicator.unit : 'No matching drafts'}</span>
-                    {count > 0 && prior.length > 0 && <span className="rounded-lg bg-slate-100 px-3 py-1 font-semibold dark:bg-gray-800">
+                    <span>{priorMonth} · {priorCount ? formatAmount(before) + ' ' + indicator.unit : 'No matching drafts'}</span>
+                    {count > 0 && priorCount > 0 && <span className="rounded-lg bg-slate-100 px-3 py-1 font-semibold dark:bg-gray-800">
                       {change === 0 ? 'No change' : 'Change ' + (change > 0 ? '+' : '') + formatAmount(Number(change.toPrecision(12))) + ' ' + indicator.unit}
                     </span>}
                   </div>}
@@ -479,7 +572,7 @@ export default function ESG() {
 
           <div className="space-y-6">
             {(!apiBaseUrl || apiUser?.role === 'organizer') ? <form id="draft-editor" tabIndex={-1} onSubmit={addRecord} className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
-              <fieldset disabled={saving || authBusy || authLoading} className="min-w-0 disabled:opacity-60">
+              <fieldset disabled={saving || !canReport} className="min-w-0 disabled:opacity-60">
               <div className="flex items-center gap-3"><span className="rounded-xl bg-green-100 p-2.5 text-green-800 dark:bg-green-950/50 dark:text-lime-200"><Plus size={19} /></span><div><p className="text-xs font-bold uppercase tracking-widest text-green-700 dark:text-lime-300">{apiBaseUrl ? 'Shared draft' : 'Local draft'}</p><h2 className="text-xl font-black">{editing ? 'Edit ESG draft' : 'Add an ESG record'}</h2></div></div>
               <label className="mt-5 block text-sm font-semibold">Indicator
                 <select value={indicatorId} onChange={(event) => setIndicatorId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-950">
@@ -502,9 +595,9 @@ export default function ESG() {
             <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900" aria-labelledby="records-heading">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2"><FileText size={18} className="text-green-700 dark:text-lime-300" /><h2 id="records-heading" className="text-lg font-black">Your reporting log</h2></div>
-                <button type="button" onClick={exportCsv} disabled={!filtered.length || !canReport} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700"><Download size={14} /> Export CSV</button>
+                <button type="button" onClick={() => exportCsv()} disabled={!filtered.length || !canReport} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700"><Download size={14} /> CSV with references</button>
               </div>
-              {filtered.length === 0 ? <p className="mt-3 rounded-xl border border-dashed border-slate-300 p-4 text-sm leading-6 text-slate-500 dark:border-gray-700">{apiBaseUrl && apiUser?.role !== 'organizer' ? 'Sign in with an organizer account to view shared records.' : records.length ? 'No drafts match these filters.' : 'Your first saved draft will appear here.'}</p> : <ul className="mt-4 space-y-3">
+              {filtered.length === 0 ? <p className="mt-3 rounded-xl border border-dashed border-slate-300 p-4 text-sm leading-6 text-slate-500 dark:border-gray-700">{authLoading || authBusy ? 'Loading account…' : authError && apiUser?.role === 'organizer' ? 'Drafts unavailable. Reload them above.' : apiBaseUrl && apiUser?.role !== 'organizer' ? 'Sign in with an organizer account to view shared records.' : records.length ? 'No drafts match these filters.' : 'Your first saved draft will appear here.'}</p> : <ul className="mt-4 space-y-3">
                 {filtered.map((record) => <li key={record.id} className="rounded-xl bg-slate-50 p-4 dark:bg-gray-800">
                   <div className="flex items-start justify-between gap-3"><div><span className="text-xs font-bold uppercase tracking-wider text-green-700 dark:text-lime-300">{record.pillar} · {record.period}</span><p className="mt-1 font-bold">{record.indicator}</p><p className="mt-1 text-sm text-slate-600 dark:text-gray-300">{record.value} {record.unit}</p></div>
                   <div className="flex shrink-0 flex-col items-end gap-2">
